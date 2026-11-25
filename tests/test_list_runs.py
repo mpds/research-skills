@@ -91,6 +91,12 @@ class ListRunsTest(unittest.TestCase):
         self.list_runs()
         self.assertEqual(self.list_runs("--check").returncode, 0)
 
+    def test_the_readme_template_is_up_to_date_for_an_experiment_without_runs(self):
+        template = os.path.join(os.path.dirname(SCRIPT), "experiment-template", "README.md")
+        with open(template) as handle:
+            self.write_readme(handle.read())
+        self.assertEqual(self.list_runs("--check").returncode, 0)
+
     def test_it_refuses_a_readme_without_the_two_marker_lines(self):
         self.write_readme("# Toy\n\n## Runs\n")
         result = self.list_runs()
