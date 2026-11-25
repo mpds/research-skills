@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Run a command as a recorded run of an experiment.
+
+Call it from inside an experiment folder:
+
+    python3 ../../tools/record_run.py --label full --purpose "Answer the question." -- \\
+        python3 estimate.py --seed 1 --run-dir {run_dir}
+
+It creates runs/<UTC timestamp>-<label>/, replaces {run_dir} in the command
+with that folder, runs the command and writes run.json there. It refuses to
+start while the repository has uncommitted changes outside run folders.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import re
+import shlex
+import signal
+import socket
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+SCHEMA = 1
+PLACEHOLDER = "{run_dir}"
+LABEL = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*$")
+INSIDE_A_RUN_FOLDER = re.compile(r"experiments/[^/]+/runs/")
+
+
+class Refusal(Exception):
+    pass
+
+
+def git(root, *arguments):
+    output = subprocess.check_output(("git", "-C", root) + arguments, stderr=subprocess.DEVNULL)
+    return output.decode("utf-8")
+
+
+def find_project_root(folder):
+    try:
+        return os.path.realpath(git(folder, "rev-parse", "--show-toplevel").strip())
+    except (subprocess.CalledProcessError, OSError):
+        raise Refusal("This folder is not inside a git repository.")
+
+
+def current_commit(root):
+    try:
+        return git(root, "rev-parse", "HEAD").strip()
+    except subprocess.CalledProcessError:
+        raise Refusal("The repository has no commit yet.")
+
+
+def uncommitted_paths(root):
+    entries = git(root, "status", "--porcelain", "-z", "--untracked-files=all").split("\0")
+    paths = []
+    position = 0
+    while position < len(entries):
+        entry = entries[position]
+        position += 1
+        if not entry:
+            continue
+        state, path = entry[:2], entry[3:]
+        if state[0] in "RC":
+            position += 1
+        if not INSIDE_A_RUN_FOLDER.match(path):
+            paths.append(path)
+    return paths
+
+
+def describe_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return {"bytes": os.path.getsize(path), "sha256": digest.hexdigest()}
+
+
+def describe_inputs(root, declarations):
+    inputs = {}
+    for declaration in declarations:
+        name, separator, path = declaration.partition("=")
+        if not (name and separator and path):
+            raise Refusal("Give each input as NAME=PATH, not '{}'.".format(declaration))
+        if not os.path.isfile(path):
+            raise Refusal("The input '{}' is not a file: {}".format(name, path))
+        location = os.path.abspath(path)
+        if location.startswith(root + os.sep):
+            location = os.path.relpath(location, root).replace(os.sep, "/")
+        inputs[name] = dict({"path": location}, **describe_file(path))
+    return inputs
+
+
+def describe_outputs(run_folder):
+    outputs = {}
+    for folder, subfolders, names in os.walk(run_folder):
+        for name in names:
+            path = os.path.join(folder, name)
+            inside = os.path.relpath(path, run_folder).replace(os.sep, "/")
+            if inside != "run.json" and os.path.isfile(path):
+                outputs[inside] = describe_file(path)
+    return dict(sorted(outputs.items()))
+
+
+def write_record(run_folder, record):
+    unfinished = os.path.join(run_folder, "run.json.tmp")
+    with open(unfinished, "w", encoding="utf-8") as handle:
+        json.dump(record, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+    os.replace(unfinished, os.path.join(run_folder, "run.json"))
+
+
+def run_command(command):
+    signals_received = []
+    child = []
+
+    def on_signal(number, frame):
+        signals_received.append(number)
+        if number == signal.SIGTERM and child and child[0].poll() is None:
+            child[0].terminate()
+
+    signal.signal(signal.SIGINT, on_signal)
+    signal.signal(signal.SIGTERM, on_signal)
+    try:
+        child.append(subprocess.Popen(command))
+    except OSError as error:
+        print("record_run: the command could not be started: {}".format(error), file=sys.stderr)
+        return 127, "failed"
+    exit_code = child[0].wait()
+    if exit_code == 0:
+        return exit_code, "completed"
+    return exit_code, "cancelled" if signals_received else "failed"
+
+
+def record_run(options, command):
+    experiment_folder = os.path.realpath(os.getcwd())
+    root = find_project_root(experiment_folder)
+    cwd = os.path.relpath(experiment_folder, root).replace(os.sep, "/")
+    parts = cwd.split("/")
+    if len(parts) != 2 or parts[0] != "experiments":
+        raise Refusal("Call this from inside an experiment folder, experiments/<name>/.")
+    if not LABEL.match(options.label):
+        raise Refusal("The label may hold lowercase letters, digits and single hyphens only.")
+    if not any(PLACEHOLDER in argument for argument in command):
+        raise Refusal("The command must contain {run_dir}, so that it knows where to write.")
+    commit = current_commit(root)
+    uncommitted = uncommitted_paths(root)
+    if uncommitted:
+        listing = "\n".join("  " + path for path in uncommitted)
+        raise Refusal("Commit these files before starting a run:\n" + listing)
+    inputs = describe_inputs(root, options.input)
+
+    started = datetime.now(timezone.utc)
+    run_id = started.strftime("%Y-%m-%dT%H%M%SZ") + "-" + options.label
+    run_folder = "runs/" + run_id
+    try:
+        os.makedirs(run_folder)
+    except FileExistsError:
+        raise Refusal("The run folder already exists: " + run_folder)
+
+    command = [argument.replace(PLACEHOLDER, run_folder) for argument in command]
+    record = {
+        "schema": SCHEMA,
+        "id": run_id,
+        "experiment": parts[1],
+        "purpose": options.purpose,
+        "status": "running",
+        "started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ended_at": None,
+        "elapsed_seconds": None,
+        "exit_code": None,
+        "command": " ".join(shlex.quote(argument) for argument in command),
+        "cwd": cwd,
+        "host": socket.gethostname(),
+        "code": {"commit": commit, "dirty": False},
+        "inputs": inputs,
+        "environment": {"platform": platform.platform(), "python": options.python},
+        "outputs": {},
+        "extra": {},
+    }
+    write_record(run_folder, record)
+
+    clock = time.monotonic()
+    exit_code, status = run_command(command)
+    elapsed = round(time.monotonic() - clock, 2)
+
+    record.update(
+        status=status,
+        ended_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        elapsed_seconds=elapsed,
+        exit_code=exit_code,
+        outputs=describe_outputs(run_folder),
+    )
+    write_record(run_folder, record)
+    print("record_run: {} {} after {} s".format(run_folder, status, elapsed), file=sys.stderr)
+    return exit_code if exit_code >= 0 else 128 - exit_code
+
+
+def parse_arguments(arguments):
+    split = arguments.index("--") if "--" in arguments else len(arguments)
+    parser = argparse.ArgumentParser(
+        description="Run a command as a recorded run of an experiment.",
+        usage="record_run.py --label LABEL --purpose TEXT [--input NAME=PATH] [--python VERSION] -- COMMAND",
+    )
+    parser.add_argument("--label", required=True, help="short name of the run, such as pilot or full")
+    parser.add_argument("--purpose", required=True, help="one sentence on what the run is for")
+    parser.add_argument("--input", action="append", default=[], metavar="NAME=PATH", help="a file the command reads")
+    parser.add_argument("--python", metavar="VERSION", help="Python version the command runs on")
+    options = parser.parse_args(arguments[:split])
+    command = arguments[split + 1 :]
+    if not command:
+        raise Refusal("Put the command to run after '--'.")
+    return options, command
+
+
+def main():
+    try:
+        options, command = parse_arguments(sys.argv[1:])
+        return record_run(options, command)
+    except Refusal as refusal:
+        print("record_run: {}".format(refusal), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

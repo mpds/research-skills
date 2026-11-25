@@ -1,0 +1,45 @@
+# Instructions for agents
+
+## Experiments
+
+An experiment answers one question. It lives in
+`experiments/<YYYY-MM-DD>-<slug>/`, and its folder holds:
+
+- `PLAN.md`: the design the user approved. After approval, change it only by
+  adding a dated entry under Amendments.
+- `README.md`: the current state of the experiment. It gives the status
+  (`planned`, `active`, `finished` or `abandoned`), the question copied from
+  the plan, the result so far and the list of runs. Rewrite it when the state
+  changes. Do not append history to it.
+- `NOTES.md`, optional: working notes that a later session would need and that
+  no other file holds, such as dead ends, surprises and the reasons for choices
+  made during the work. Append them under a heading with the day's date.
+- `runs/`: one folder for each execution.
+- The code and configuration that only this experiment uses.
+
+Do not add other Markdown files at the top level of an experiment.
+
+A change to how the question is answered is an amendment. A different question,
+including a follow-up, is a new experiment.
+
+## Runs
+
+Every execution whose results you will use must be a run. Start a run with
+`record_run.py`, from inside the experiment folder:
+
+    python3 ../../tools/record_run.py --label <label> --purpose "<one sentence>" -- <command>
+
+The command must contain the literal text `{run_dir}` where it takes its output
+folder, for example `python3 train.py --out {run_dir}`. The script replaces it
+with a new folder `runs/<UTC timestamp>-<label>/`, writes `run.json` there, and
+refuses to start while anything is uncommitted.
+
+- Write large files to `{run_dir}/outputs/`, which git ignores, and small
+  result files beside it.
+- A number quoted in `README.md` comes from a result file in a run folder, and
+  the text names that file.
+- After a run, update the table of runs in `README.md` with
+  `python3 ../../tools/list_runs.py`. Do not edit the table by hand.
+- An execution that does not go through the script is a try, not a run. Do not
+  quote its results.
+- When the plan does not describe a run, amend the plan before starting it.

@@ -1,0 +1,218 @@
+"""Tests for template/tools/record_run.py. Standard library only, so they also run on Python 3.6."""
+
+import ast
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools", "record_run.py")
+
+WRITE_RESULTS = (
+    "import os, sys\n"
+    "run = sys.argv[1]\n"
+    "os.makedirs(os.path.join(run, 'outputs'))\n"
+    "open(os.path.join(run, 'summary.json'), 'w').write('{}\\n')\n"
+    "open(os.path.join(run, 'outputs', 'table.csv'), 'w').write('a,b\\n1,2\\n')\n"
+    "sys.exit(int(sys.argv[2]) if len(sys.argv) > 2 else 0)\n"
+)
+WAIT = (
+    "import os, sys, time\n"
+    "open(os.path.join(sys.argv[1], 'started'), 'w').close()\n"
+    "time.sleep(60)\n"
+)
+KEYS = [
+    "schema", "id", "experiment", "purpose", "status", "started_at", "ended_at", "elapsed_seconds",
+    "exit_code", "command", "cwd", "host", "code", "inputs", "environment", "outputs", "extra",
+]
+
+
+def write(path, text):
+    with open(path, "w") as handle:
+        handle.write(text)
+
+
+class RecordRunTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.temporary.name)
+        self.experiment = os.path.join(self.root, "experiments", "2026-01-01-toy")
+        os.makedirs(self.experiment)
+        os.makedirs(os.path.join(self.root, "data"))
+        write(os.path.join(self.experiment, "PLAN.md"), "# Plan\n")
+        write(os.path.join(self.root, "data", "points.txt"), "1 2 3\n")
+        write(os.path.join(self.root, ".gitignore"), "experiments/*/runs/*/outputs/\n")
+        self.git("init", "-q")
+        self.commit("Start")
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def git(self, *arguments):
+        identity = ("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false")
+        output = subprocess.check_output(("git", "-C", self.root) + identity + arguments)
+        return output.decode("utf-8").strip()
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+    def record(self, *arguments, **options):
+        return subprocess.run(
+            [sys.executable, SCRIPT] + list(arguments),
+            cwd=options.get("cwd", self.experiment),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        )
+
+    def record_results(self, label="pilot", exit_code=0, extra=()):
+        return self.record(
+            "--label", label, "--purpose", "Try it.", *extra,
+            "--", sys.executable, "-c", WRITE_RESULTS, "{run_dir}", str(exit_code)
+        )
+
+    def run_folders(self):
+        runs = os.path.join(self.experiment, "runs")
+        return sorted(os.listdir(runs)) if os.path.isdir(runs) else []
+
+    def read_record(self, run_id):
+        with open(os.path.join(self.experiment, "runs", run_id, "run.json")) as handle:
+            return json.load(handle)
+
+    def assert_refused(self, result, text):
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(text, result.stderr)
+        self.assertEqual(self.run_folders(), [])
+
+    def test_a_completed_run_is_recorded_in_the_agreed_form(self):
+        result = self.record_results()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (run_id,) = self.run_folders()
+        self.assertRegex(run_id, r"^\d{4}-\d{2}-\d{2}T\d{6}Z-pilot$")
+        record = self.read_record(run_id)
+        self.assertEqual(list(record), KEYS)
+        self.assertEqual(record["schema"], 1)
+        self.assertEqual(record["id"], run_id)
+        self.assertEqual(record["experiment"], "2026-01-01-toy")
+        self.assertEqual(record["purpose"], "Try it.")
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(record["exit_code"], 0)
+        self.assertRegex(record["started_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        self.assertRegex(record["ended_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        self.assertGreaterEqual(record["elapsed_seconds"], 0)
+        self.assertEqual(record["cwd"], "experiments/2026-01-01-toy")
+        self.assertEqual(record["code"], {"commit": self.git("rev-parse", "HEAD"), "dirty": False})
+        self.assertEqual(record["inputs"], {})
+        self.assertEqual(record["environment"]["python"], None)
+        self.assertEqual(record["extra"], {})
+        self.assertTrue(record["command"].endswith(" runs/{} 0".format(run_id)))
+        self.assertNotIn("{run_dir}", record["command"])
+
+    def test_every_file_in_the_run_folder_is_listed_with_size_and_hash(self):
+        self.record_results()
+        (run_id,) = self.run_folders()
+        outputs = self.read_record(run_id)["outputs"]
+        self.assertEqual(list(outputs), ["outputs/table.csv", "summary.json"])
+        self.assertEqual(outputs["summary.json"], {"bytes": 3, "sha256": hashlib.sha256(b"{}\n").hexdigest()})
+        self.assertEqual(outputs["outputs/table.csv"]["bytes"], 8)
+
+    def test_a_failing_command_is_recorded_as_failed(self):
+        result = self.record_results(exit_code=3)
+        self.assertEqual(result.returncode, 3)
+        record = self.read_record(self.run_folders()[0])
+        self.assertEqual((record["status"], record["exit_code"]), ("failed", 3))
+        self.assertIn("summary.json", record["outputs"])
+
+    def test_a_command_that_cannot_start_is_recorded_as_failed(self):
+        result = self.record("--label", "pilot", "--purpose", "Try it.", "--", "no-such-program", "{run_dir}")
+        self.assertEqual(result.returncode, 127)
+        record = self.read_record(self.run_folders()[0])
+        self.assertEqual((record["status"], record["exit_code"]), ("failed", 127))
+
+    def test_a_changed_file_blocks_the_run(self):
+        write(os.path.join(self.experiment, "PLAN.md"), "# Plan\n\nChanged.\n")
+        self.assert_refused(self.record_results(), "experiments/2026-01-01-toy/PLAN.md")
+
+    def test_a_new_file_blocks_the_run(self):
+        write(os.path.join(self.experiment, "analysis.py"), "print(1)\n")
+        self.assert_refused(self.record_results(), "experiments/2026-01-01-toy/analysis.py")
+
+    def test_files_of_earlier_runs_do_not_block_the_next_run(self):
+        self.assertEqual(self.record_results(label="first").returncode, 0)
+        result = self.record_results(label="second")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.run_folders()), 2)
+
+    def test_it_refuses_outside_an_experiment_folder(self):
+        result = self.record(
+            "--label", "pilot", "--purpose", "Try it.", "--", sys.executable, "-c", WRITE_RESULTS, "{run_dir}",
+            cwd=self.root,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("inside an experiment folder", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "runs")))
+
+    def test_it_refuses_a_command_without_the_run_folder(self):
+        result = self.record("--label", "pilot", "--purpose", "Try it.", "--", sys.executable, "-c", "pass")
+        self.assert_refused(result, "{run_dir}")
+
+    def test_it_refuses_a_missing_command(self):
+        self.assert_refused(self.record("--label", "pilot", "--purpose", "Try it."), "after '--'")
+
+    def test_it_refuses_a_label_that_is_not_plain(self):
+        self.assert_refused(self.record_results(label="Full_Run"), "label")
+
+    def test_an_input_file_is_recorded_with_size_and_hash(self):
+        self.record_results(extra=("--input", "points=../../data/points.txt", "--python", "3.9.6"))
+        record = self.read_record(self.run_folders()[0])
+        expected = {"path": "data/points.txt", "bytes": 6, "sha256": hashlib.sha256(b"1 2 3\n").hexdigest()}
+        self.assertEqual(record["inputs"], {"points": expected})
+        self.assertEqual(record["environment"]["python"], "3.9.6")
+
+    def test_a_missing_input_blocks_the_run(self):
+        self.assert_refused(self.record_results(extra=("--input", "points=../../data/none.txt")), "not a file")
+
+    def test_a_run_that_is_stopped_is_recorded_as_cancelled(self):
+        process = subprocess.Popen(
+            [sys.executable, SCRIPT, "--label", "long", "--purpose", "Wait.", "--", sys.executable, "-c", WAIT, "{run_dir}"],
+            cwd=self.experiment,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            deadline = time.time() + 20
+            while time.time() < deadline:
+                folders = self.run_folders()
+                if folders and os.path.exists(os.path.join(self.experiment, "runs", folders[0], "started")):
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("the command did not start")
+            (run_id,) = self.run_folders()
+            running = self.read_record(run_id)
+            self.assertEqual((running["status"], running["ended_at"], running["exit_code"]), ("running", None, None))
+            process.send_signal(signal.SIGTERM)
+            process.communicate(timeout=20)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+        self.assertEqual(process.returncode, 128 + signal.SIGTERM)
+        record = self.read_record(run_id)
+        self.assertEqual((record["status"], record["exit_code"]), ("cancelled", -signal.SIGTERM))
+        self.assertIsNotNone(record["ended_at"])
+        self.assertIn("started", record["outputs"])
+
+    @unittest.skipIf(sys.version_info < (3, 8), "the syntax check needs Python 3.8 or later")
+    def test_the_script_uses_only_syntax_that_python_3_6_has(self):
+        with open(SCRIPT) as handle:
+            ast.parse(handle.read(), feature_version=(3, 6))
+
+
+if __name__ == "__main__":
+    unittest.main()
