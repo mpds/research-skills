@@ -106,6 +106,7 @@ class ReportTest(unittest.TestCase):
         cases = [
             ("a changed preamble", "\\usepackage{tikz}", "\\usepackage{tikz}\n\\usepackage{fancyhdr}", "preamble differs"),
             ("a placeholder", "Author: Tester", "Author: AGENT", "still holds: AGENT"),
+            ("a changed author line", "Author: Tester $\\cdot$ Model: None", "Tester (None)", "author line must read"),
             ("a renamed section", "\\section{What was found}", "\\section{Results}", "exactly these"),
             ("an extra section", "\\section{Limits}", "\\section{Discussion}\n\nText.\n\n\\section{Limits}", "exactly these"),
             ("an empty summary", "It worked.\n", "", "summary"),

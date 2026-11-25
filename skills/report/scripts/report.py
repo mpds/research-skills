@@ -27,6 +27,7 @@ MONTHS = [
 ]
 RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}Z-[a-z0-9]+(?:-[a-z0-9]+)*")
 SECTION = re.compile(r"^\\section\{(.+)\}\s*$", flags=re.MULTILINE)
+AUTHOR = re.compile(r"Author: \S.*? \$\\cdot\$ Model: \S")
 
 
 class Refusal(Exception):
@@ -140,6 +141,8 @@ def find_problems(text, template):
     left = [word for word in PLACEHOLDERS if re.search(r"\b" + word + r"\b", title_block)]
     if left:
         problems.append("The title block still holds: {}.".format(", ".join(left)))
+    if not AUTHOR.search(title_block):
+        problems.append("The author line must read: Author: <agent> $\\cdot$ Model: <model>.")
     body = re.sub(r"(?<!\\)%.*", "", text)
     problems += section_problems(body, SECTION.findall(template))
     problems += float_problems(body)

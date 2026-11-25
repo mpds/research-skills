@@ -44,7 +44,8 @@ The section headings are fixed. Subsections are optional.
 
 Every number comes from a result file in a run folder, and the caption of each
 figure and table names the run it comes from. Include a figure at its own size,
-without scaling, so that its text matches the page.
+without scaling, so that its text matches the page. Leave the layout to the
+template: do not add spacing or page-break commands.
 
 Where a diagram or a small worked example explains something better than a
 paragraph would, add one, but none for decoration. Draw diagrams in TikZ, with
@@ -55,9 +56,9 @@ the colours that the template defines.
 A figure is three files with the same name in the experiment's `figures/`
 folder: the script, the PDF it draws, and a CSV file with exactly the plotted
 numbers. Start the script from `assets/figure.py`, which sets the style and
-saves both files, and run it with `uv run figures/<name>.py`. A figure script
-reads result files of the runs it names and draws them. It computes no new
-result, so it is not a run.
+saves both files, and run it with `uv run figures/<name>.py`. Keep the colours
+and font sizes that the style sets. A figure script reads result files of the
+runs it names and draws them. It computes no new result, so it is not a run.
 
 ## Check
 
