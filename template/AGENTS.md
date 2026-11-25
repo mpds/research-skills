@@ -15,6 +15,9 @@ An experiment answers one question. It lives in
   no other file holds, such as dead ends, surprises and the reasons for choices
   made during the work. Append them under a heading with the day's date.
 - `runs/`: one folder for each execution.
+- `figures/`: figures drawn from the results of runs. Each is a script, a PDF
+  and a CSV file with the same name.
+- `report/`: the report for human readers, written with the `report` skill.
 - The code and configuration that only this experiment uses.
 
 Do not add other Markdown files at the top level of an experiment.
