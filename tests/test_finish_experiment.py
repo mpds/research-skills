@@ -4,6 +4,7 @@ import ast
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,16 @@ def write(path, text):
         handle.write(text)
 
 
+def template(name):
+    with open(os.path.join(TOOLS, "experiment-template", name)) as handle:
+        return handle.read()
+
+
+def filled(name):
+    """A template with a title and some text under every heading."""
+    return re.sub(r"(?m)^(## .+)$", r"\1\n\nSome text.", template(name).replace("TITLE", "A toy"))
+
+
 class FinishExperimentTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -44,6 +55,9 @@ class FinishExperimentTest(unittest.TestCase):
         self.experiment = os.path.join(self.worktree, "experiments", self.name)
         created = self.run_in(self.project, [sys.executable, os.path.join(TOOLS, "new_experiment.py"), "toy"])
         self.assertEqual(created.returncode, 0, created.stderr)
+        write(os.path.join(self.experiment, "PLAN.md"), filled("PLAN.md"))
+        write(os.path.join(self.experiment, "README.md"), filled("README.md"))
+        self.commit("Write the plan", folder=self.worktree)
 
     def tearDown(self):
         self.temporary.cleanup()
@@ -81,6 +95,8 @@ class FinishExperimentTest(unittest.TestCase):
         record = [sys.executable, os.path.join(TOOLS, "record_run.py"), "--label", "full", "--purpose", "Answer."]
         result = self.run_in(self.experiment, record + ["--", sys.executable, "results.py", "{run_dir}"])
         self.assertEqual(result.returncode, 0, result.stderr)
+        listed = self.run_in(self.experiment, [sys.executable, os.path.join(TOOLS, "list_runs.py")])
+        self.assertEqual(listed.returncode, 0, listed.stderr)
         self.commit("Add the run", folder=self.worktree)
         (run,) = os.listdir(os.path.join(self.experiment, "runs"))
         with open(os.path.join(self.experiment, "runs", run, "run.json")) as handle:
@@ -197,6 +213,22 @@ class FinishExperimentTest(unittest.TestCase):
         write(os.path.join(self.project, inside, "older.csv"), "x\n")
         self.assert_refused(self.finish(), "already has these folders")
         self.assert_nothing_changed(head)
+
+    def test_it_refuses_an_experiment_that_does_not_pass_the_check(self):
+        head = self.git("rev-parse", "HEAD")
+        write(os.path.join(self.experiment, "PLAN.md"), template("PLAN.md"))
+        write(os.path.join(self.experiment, "SUMMARY.md"), "# Summary\n")
+        self.set_status("finished")
+        result = self.finish()
+        self.assert_refused(result, "The experiment cannot be finished as it is.")
+        self.assertIn("PLAN.md: the section 'Question' is empty.", result.stderr)
+        self.assertIn("SUMMARY.md", result.stderr)
+        self.assert_nothing_changed(head)
+
+    def test_an_abandoned_experiment_needs_no_plan(self):
+        write(os.path.join(self.experiment, "PLAN.md"), template("PLAN.md"))
+        self.set_status("abandoned")
+        self.assert_finished(self.finish(), "Abandon experiment " + self.name)
 
     def test_it_refuses_from_inside_the_worktree(self):
         self.set_status("finished")

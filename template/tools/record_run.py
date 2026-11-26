@@ -8,7 +8,8 @@ Call it from inside an experiment folder:
 
 It creates runs/<UTC timestamp>-<label>/, replaces {run_dir} in the command
 with that folder, runs the command and writes run.json there. It refuses to
-start while the repository has uncommitted changes outside run folders.
+start while the repository has uncommitted changes outside run folders, and
+while PLAN.md does not pass check_experiment.py.
 """
 
 import argparse
@@ -69,6 +70,13 @@ def uncommitted_paths(root):
         if not INSIDE_A_RUN_FOLDER.match(path):
             paths.append(path)
     return paths
+
+
+def plan_problems():
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_experiment.py")
+    command = [sys.executable, checker, "--plan"]
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    return result.stderr.strip() if result.returncode != 0 else ""
 
 
 def describe_file(path):
@@ -146,6 +154,9 @@ def record_run(options, command):
         raise Refusal("The label may hold lowercase letters, digits and single hyphens only.")
     if not any(PLACEHOLDER in argument for argument in command):
         raise Refusal("The command must contain {run_dir}, so that it knows where to write.")
+    problems = plan_problems()
+    if problems:
+        raise Refusal("The plan is not ready for a run.\n" + problems)
     commit = current_commit(root)
     uncommitted = uncommitted_paths(root)
     if uncommitted:

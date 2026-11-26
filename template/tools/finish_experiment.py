@@ -14,9 +14,9 @@ in the worktree is deleted with it.
 
 It refuses while the worktree has uncommitted files, while the status in the
 experiment's README.md is neither finished nor abandoned, while a run is
-recorded as running, and when the history of the branch has lost the commit
-that a run names. It does not resolve conflicts: when the merge fails, it
-undoes the merge and says so.
+recorded as running, when the history of the branch has lost the commit that a
+run names, and while the experiment does not pass check_experiment.py. It does
+not resolve conflicts: when the merge fails, it undoes the merge and says so.
 """
 
 import argparse
@@ -76,6 +76,18 @@ def read_records(experiment_folder):
     return records
 
 
+def form_problems(experiment_folder):
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_experiment.py")
+    result = subprocess.run(
+        [sys.executable, checker],
+        cwd=experiment_folder,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+    )
+    return result.stderr.strip() if result.returncode != 0 else ""
+
+
 def has_commit(worktree, record):
     commit = record.get("code", {}).get("commit") or "none"
     return git(worktree, "merge-base", "--is-ancestor", commit, "HEAD")[0]
@@ -115,6 +127,9 @@ def check(project, worktree, name):
     taken = [path for path in outputs if os.path.exists(os.path.join(project, path))]
     if taken:
         raise Refusal("The project folder already has these folders:\n" + "\n".join("  " + path for path in taken))
+    problems = form_problems(os.path.join(worktree, "experiments", name))
+    if problems:
+        raise Refusal("The experiment cannot be finished as it is.\n" + problems)
     return status, outputs
 
 

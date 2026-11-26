@@ -3,6 +3,7 @@
 import ast
 import datetime
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,13 @@ IDENTITY = {
 def write(path, text):
     with open(path, "w") as handle:
         handle.write(text)
+
+
+def filled(name):
+    """A template with a title and some text under every heading."""
+    with open(os.path.join(TOOLS, "experiment-template", name)) as handle:
+        text = handle.read().replace("TITLE", "A toy")
+    return re.sub(r"(?m)^(## .+)$", r"\1\n\nSome text.", text)
 
 
 class NewExperimentTest(unittest.TestCase):
@@ -89,11 +97,17 @@ class NewExperimentTest(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD~1", folder=other), self.git("rev-parse", "HEAD"))
         self.assertFalse(os.path.exists(os.path.join(other, "extra.txt")))
 
-    def test_the_new_experiment_takes_a_run_and_lists_it(self):
+    def test_the_new_experiment_takes_a_run_once_its_plan_is_written_and_lists_it(self):
         self.new_experiment()
         experiment = os.path.join(self.worktree, "experiments", self.name)
         record = [sys.executable, os.path.join(TOOLS, "record_run.py"), "--label", "pilot", "--purpose", "Try it."]
-        result = self.run_in(experiment, record + ["--", sys.executable, "-c", "print('ok')", "{run_dir}"])
+        record += ["--", sys.executable, "-c", "print('ok')", "{run_dir}"]
+        refused = self.run_in(experiment, record)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("The plan is not ready for a run", refused.stderr)
+        write(os.path.join(experiment, "PLAN.md"), filled("PLAN.md"))
+        self.git("commit", "-q", "-am", "Write the plan", folder=self.worktree)
+        result = self.run_in(experiment, record)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.run_in(experiment, [sys.executable, os.path.join(TOOLS, "list_runs.py")]).returncode, 0)
         with open(os.path.join(experiment, "README.md")) as handle:

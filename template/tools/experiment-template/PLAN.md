@@ -34,7 +34,7 @@ those limits here, before any run. -->
 
 ## Amendments
 
-<!-- A change made after approval goes here, under a heading with the day's
-date: what changes, and why. -->
+<!-- A change made after approval goes here, under a `###` heading with the
+day's date: what changes, and why. -->
 
 None.

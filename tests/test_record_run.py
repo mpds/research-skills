@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -11,7 +12,8 @@ import tempfile
 import time
 import unittest
 
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools", "record_run.py")
+TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools")
+SCRIPT = os.path.join(TOOLS, "record_run.py")
 
 WRITE_RESULTS = (
     "import os, sys\n"
@@ -37,6 +39,16 @@ def write(path, text):
         handle.write(text)
 
 
+def template(name):
+    with open(os.path.join(TOOLS, "experiment-template", name)) as handle:
+        return handle.read()
+
+
+def filled(name):
+    """A template with a title and some text under every heading."""
+    return re.sub(r"(?m)^(## .+)$", r"\1\n\nSome text.", template(name).replace("TITLE", "A toy"))
+
+
 class RecordRunTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -44,7 +56,7 @@ class RecordRunTest(unittest.TestCase):
         self.experiment = os.path.join(self.root, "experiments", "2026-01-01-toy")
         os.makedirs(self.experiment)
         os.makedirs(os.path.join(self.root, "data"))
-        write(os.path.join(self.experiment, "PLAN.md"), "# Plan\n")
+        write(os.path.join(self.experiment, "PLAN.md"), filled("PLAN.md"))
         write(os.path.join(self.root, "data", "points.txt"), "1 2 3\n")
         write(os.path.join(self.root, ".gitignore"), "experiments/*/runs/*/outputs/\n")
         self.git("init", "-q")
@@ -136,8 +148,16 @@ class RecordRunTest(unittest.TestCase):
         self.assertEqual((record["status"], record["exit_code"]), ("failed", 127))
 
     def test_a_changed_file_blocks_the_run(self):
-        write(os.path.join(self.experiment, "PLAN.md"), "# Plan\n\nChanged.\n")
+        write(os.path.join(self.experiment, "PLAN.md"), filled("PLAN.md") + "\nChanged.\n")
         self.assert_refused(self.record_results(), "experiments/2026-01-01-toy/PLAN.md")
+
+    def test_a_plan_that_is_not_written_blocks_the_run(self):
+        write(os.path.join(self.experiment, "PLAN.md"), template("PLAN.md"))
+        self.commit("Start again from the template")
+        result = self.record_results()
+        self.assert_refused(result, "The plan is not ready for a run")
+        self.assertIn("PLAN.md: the section 'Question' is empty", result.stderr)
+        self.assertEqual(self.run_folders(), [])
 
     def test_a_new_file_blocks_the_run(self):
         write(os.path.join(self.experiment, "analysis.py"), "print(1)\n")
