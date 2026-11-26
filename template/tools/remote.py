@@ -19,7 +19,9 @@ runs the command inside the same experiment folder of that checkout. The
 command is what would be run here: a call of record_run.py, or sbatch with a
 job script that calls record_run.py. With --detach the command keeps running
 after the connection closes, and its output goes to a file in logs/ on the
-machine. It refuses while anything outside run folders is uncommitted here.
+machine. It refuses while anything outside run folders is uncommitted here,
+while record_run.py would refuse a run here because of the plan or the status,
+and when the checkout holds a file that is new or changed.
 
 Bring back the run folders that were made there:
 
@@ -50,6 +52,8 @@ SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
 CAPTURED = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "universal_newlines": True}
 RECEIVES_PUSHES = '[ "$(git -C {0} rev-parse --git-dir 2>/dev/null)" = . ]'
 NOT_PREPARED = 96
+CHANGED = 97
+STATUS = re.compile(r"^\*\*Status:\*\* `(\w+)`", flags=re.MULTILINE)
 
 MAKE_REPOSITORY = """
 if {receives_pushes}; then exit 0; fi
@@ -65,6 +69,8 @@ if [ ! -d {checkout} ]; then
     git worktree add --quiet --detach {checkout} {commit} || exit {not_prepared}
 fi
 [ "$(git -C {checkout} rev-parse HEAD)" = {commit} ] || exit {not_prepared}
+changed=$(git -C {checkout} status --porcelain --untracked-files=all | grep -v -E '^.. "?experiments/[^/]+/runs/')
+if [ -n "$changed" ]; then echo "$changed" >&2; exit {changed}; fi
 cd {checkout}/experiments/{name} || exit {not_prepared}
 """
 
@@ -148,6 +154,21 @@ def uncommitted_paths(top):
     return [path for path in paths if not INSIDE_A_RUN_FOLDER.match(path.strip('"'))]
 
 
+def plan_problems():
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_experiment.py")
+    result = subprocess.run([sys.executable, checker, "--plan"], **CAPTURED)
+    return result.stderr.strip() if result.returncode != 0 else ""
+
+
+def read_status():
+    try:
+        with open("README.md", encoding="utf-8") as handle:
+            found = STATUS.search(handle.read())
+    except OSError:
+        return None
+    return found.group(1) if found else None
+
+
 def add(machine, address):
     here = os.getcwd()
     if not NAME.match(machine):
@@ -186,6 +207,13 @@ def run(machine, command, detach):
     if uncommitted:
         listing = "\n".join("  " + path for path in uncommitted)
         raise Refusal("Commit these files first, because only commits reach the machine:\n" + listing)
+    problems = plan_problems()
+    if problems:
+        raise Refusal("The plan is not ready for a run.\n" + problems)
+    status = read_status()
+    if status != "active":
+        message = "A run needs the status active in README.md, which records that the user approved the plan. It is {}."
+        raise Refusal(message.format(status or "missing"))
     branch = find_branch(top)
     commit = git(top, "rev-parse", "HEAD")[1]
 
@@ -206,16 +234,27 @@ def run(machine, command, detach):
         "command": " ".join(shlex.quote(argument) for argument in command),
         "stamp": time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime()),
         "not_prepared": NOT_PREPARED,
+        "changed": CHANGED,
     }
-    not_prepared = "The checkout of the commit {} could not be made on {}.".format(commit[:12], machine)
+    script = ENTER_CHECKOUT.format(**words)
+    if detach:
+        started = subprocess.run(command_on(host, script + START_DETACHED.format(**words)), **CAPTURED)
+        sys.stderr.write(started.stderr)
+        exit_code = started.returncode
+    else:
+        exit_code = subprocess.run(command_on(host, script + words["command"])).returncode
+    if exit_code == NOT_PREPARED:
+        raise Refusal("The checkout of the commit {} could not be made on {}.".format(commit[:12], machine))
+    if exit_code == CHANGED:
+        message = (
+            "The checkout of the commit {} on {} holds the new or changed files listed above. Nothing may be "
+            "edited in a checkout: delete them there, or commit a change here, which gets a checkout of its own."
+        )
+        raise Refusal(message.format(commit[:12], machine))
     if not detach:
-        exit_code = subprocess.run(command_on(host, ENTER_CHECKOUT.format(**words) + words["command"])).returncode
-        if exit_code == NOT_PREPARED:
-            raise Refusal(not_prepared)
         return exit_code
-    started = subprocess.run(command_on(host, (ENTER_CHECKOUT + START_DETACHED).format(**words)), **CAPTURED)
-    if started.returncode != 0:
-        raise Refusal("{}\n{}".format(not_prepared, started.stderr.strip()).rstrip())
+    if exit_code != 0:
+        raise Refusal("The command could not be started on {}.".format(machine))
     process, log = started.stdout.strip().split(" ", 1)
     message = "remote: started on {} as process {}. Its output goes to this file there:\n{}"
     print(message.format(machine, process, log), file=sys.stderr)
@@ -242,7 +281,7 @@ def unpack(stream, name):
     return sorted(runs)
 
 
-def read_status(run):
+def read_run_status(run):
     try:
         with open(os.path.join("runs", run, "run.json"), encoding="utf-8") as handle:
             return json.load(handle).get("status", "unknown")
@@ -260,7 +299,7 @@ def fetch(machine):
     if packing.wait() != 0:
         raise Refusal("The copy from {} failed.".format(machine))
     for run in runs:
-        print("runs/{}  {}".format(run, read_status(run)))
+        print("runs/{}  {}".format(run, read_run_status(run)))
     if not runs:
         print("remote: the machine {} holds no runs of this experiment.".format(machine), file=sys.stderr)
     return 0

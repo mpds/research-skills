@@ -11,6 +11,11 @@ with that folder, runs the command and writes run.json there. It refuses to
 start while the repository has uncommitted changes outside run folders, while
 PLAN.md does not pass check_experiment.py, and while the status in README.md is
 not active, the status that records the user's approval of the plan.
+
+Where git is not installed, as on the compute nodes of some clusters, it can
+start a run only in a checkout that remote.py made. It reads the commit from
+the files of that checkout and writes null for "dirty", because it cannot look
+for changes itself: remote.py did that before the command started.
 """
 
 import argparse
@@ -20,6 +25,7 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -32,6 +38,7 @@ PLACEHOLDER = "{run_dir}"
 LABEL = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*$")
 INSIDE_A_RUN_FOLDER = re.compile(r"experiments/[^/]+/runs/")
 STATUS = re.compile(r"^\*\*Status:\*\* `(\w+)`", flags=re.MULTILINE)
+COMMIT = re.compile(r"[0-9a-f]{40}$|[0-9a-f]{64}$")
 
 
 class Refusal(Exception):
@@ -48,6 +55,27 @@ def find_project_root(folder):
         return os.path.realpath(git(folder, "rev-parse", "--show-toplevel").strip())
     except (subprocess.CalledProcessError, OSError):
         raise Refusal("This folder is not inside a git repository.")
+
+
+def find_checkout_without_git(folder):
+    """The top folder and the commit of a checkout that remote.py made, read from the files of git."""
+    root = folder
+    while not os.path.exists(os.path.join(root, ".git")):
+        if os.path.dirname(root) == root:
+            raise Refusal("This folder is not inside a git repository.")
+        root = os.path.dirname(root)
+    try:
+        folder_of_git = os.path.join(root, ".git")
+        if os.path.isfile(folder_of_git):
+            with open(folder_of_git, encoding="utf-8") as handle:
+                folder_of_git = os.path.join(root, handle.read().strip()[len("gitdir: ") :])
+        with open(os.path.join(folder_of_git, "HEAD"), encoding="utf-8") as handle:
+            head = handle.read().strip()
+    except OSError:
+        head = ""
+    if not COMMIT.match(head):
+        raise Refusal("git is not installed here, so a run can start only in a checkout that remote.py made.")
+    return root, head
 
 
 def current_commit(root):
@@ -156,7 +184,11 @@ def run_command(command):
 
 def record_run(options, command):
     experiment_folder = os.path.realpath(os.getcwd())
-    root = find_project_root(experiment_folder)
+    has_git = shutil.which("git") is not None
+    if has_git:
+        root, commit = find_project_root(experiment_folder), None
+    else:
+        root, commit = find_checkout_without_git(experiment_folder)
     cwd = os.path.relpath(experiment_folder, root).replace(os.sep, "/")
     parts = cwd.split("/")
     if len(parts) != 2 or parts[0] != "experiments":
@@ -172,11 +204,12 @@ def record_run(options, command):
     if status != "active":
         message = "A run needs the status active in README.md, which records that the user approved the plan. It is {}."
         raise Refusal(message.format(status or "missing"))
-    commit = current_commit(root)
-    uncommitted = uncommitted_paths(root)
-    if uncommitted:
-        listing = "\n".join("  " + path for path in uncommitted)
-        raise Refusal("Commit these files before starting a run:\n" + listing)
+    if has_git:
+        commit = current_commit(root)
+        uncommitted = uncommitted_paths(root)
+        if uncommitted:
+            listing = "\n".join("  " + path for path in uncommitted)
+            raise Refusal("Commit these files before starting a run:\n" + listing)
     inputs = describe_inputs(root, options.input)
 
     started = datetime.now(timezone.utc)
@@ -201,7 +234,7 @@ def record_run(options, command):
         "command": " ".join(shlex.quote(argument) for argument in command),
         "cwd": cwd,
         "host": socket.gethostname(),
-        "code": {"commit": commit, "dirty": False},
+        "code": {"commit": commit, "dirty": False if has_git else None},
         "inputs": inputs,
         "environment": {"platform": platform.platform(), "python": options.python},
         "outputs": {},

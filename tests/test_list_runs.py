@@ -76,11 +76,13 @@ class ListRunsTest(unittest.TestCase):
         self.add_run(record("2026-01-01T000000Z-a", "Wait | see.", status="running", seconds=None))
         self.add_run(record("2026-01-01T000001Z-b", "Fail.", status="failed", seconds=300, dirty=True))
         self.add_run(record("2026-01-01T000002Z-c", "Train.", seconds=9000))
+        self.add_run(record("2026-01-01T000003Z-d", "Run where git is not installed.", dirty=None))
         self.list_runs()
         text = self.read_readme()
         self.assertIn("| `2026-01-01T000000Z-a` | Wait \\| see. | running | `1f72e31` |  |", text)
         self.assertIn("| `2026-01-01T000001Z-b` | Fail. | failed | `1f72e31`, dirty | 5.0 min |", text)
         self.assertIn("| `2026-01-01T000002Z-c` | Train. | completed | `1f72e31` | 2.5 h |", text)
+        self.assertIn("| `2026-01-01T000003Z-d` | Run where git is not installed. | completed | `1f72e31` | 1.43 s |", text)
 
     def test_check_reports_a_stale_table_without_writing(self):
         self.add_run(record("2026-01-01T000000Z-pilot", "Check the script."))

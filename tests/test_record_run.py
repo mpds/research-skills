@@ -79,6 +79,7 @@ class RecordRunTest(unittest.TestCase):
         return subprocess.run(
             [sys.executable, SCRIPT] + list(arguments),
             cwd=options.get("cwd", self.experiment),
+            env=dict(os.environ, **options.get("env", {})),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             universal_newlines=True,
@@ -177,6 +178,13 @@ class RecordRunTest(unittest.TestCase):
         result = self.record_results(label="second")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.run_folders()), 2)
+
+    def test_where_git_is_not_installed_it_refuses_outside_a_checkout_that_remote_made(self):
+        nowhere = {"PATH": os.path.join(self.root, "no-such-folder")}
+        result = self.record(
+            "--label", "pilot", "--purpose", "Try it.", "--", sys.executable, "-c", WRITE_RESULTS, "{run_dir}", env=nowhere
+        )
+        self.assert_refused(result, "git is not installed here")
 
     def test_it_refuses_outside_an_experiment_folder(self):
         result = self.record(

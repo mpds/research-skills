@@ -182,6 +182,50 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.checkouts(), [])
         self.assertEqual(self.git("branch", "--list", self.name, folder=self.machine), "")
 
+    def test_run_refuses_while_the_plan_is_not_approved(self):
+        self.add_the_machine()
+        readme = os.path.join(self.experiment, "README.md")
+        write(readme, read(readme).replace("`active`", "`planned`"))
+        self.commit("Take the approval back", folder=self.worktree)
+        self.assert_refused(self.record("full"), "A run needs the status active")
+        self.assertEqual(self.checkouts(), [])
+        self.assertEqual(self.git("branch", "--list", self.name, folder=self.machine), "")
+
+    def test_run_refuses_a_plan_that_is_not_written(self):
+        self.add_the_machine()
+        write(os.path.join(self.experiment, "PLAN.md"), read(os.path.join(TOOLS, "experiment-template", "PLAN.md")))
+        self.commit("Empty the plan", folder=self.worktree)
+        self.assert_refused(self.record("full"), "The plan is not ready for a run.")
+        self.assertEqual(self.checkouts(), [])
+
+    def test_run_refuses_a_checkout_that_holds_a_new_or_a_changed_file(self):
+        self.add_the_machine()
+        commit = self.git("rev-parse", "HEAD", folder=self.worktree)[:12]
+        self.assertEqual(self.record("one").returncode, 0)
+        there = os.path.join(self.machine, "checkouts", commit, "experiments", self.name)
+        write(os.path.join(there, "slurm-1.out"), "x\n")
+        write(os.path.join(there, "results.py"), WRITE_RESULTS + "# changed\n")
+        for options in [(), ("--detach",)]:
+            result = self.record("two", *options)
+            self.assert_refused(result, "Nothing may be edited in a checkout")
+            self.assertIn("slurm-1.out", result.stderr)
+            self.assertIn("results.py", result.stderr)
+        self.assertEqual(len(os.listdir(self.runs_on_the_machine(commit))), 1)
+
+    def test_a_run_where_git_is_not_installed_takes_the_commit_from_the_checkout(self):
+        self.add_the_machine()
+        commit = self.git("rev-parse", "HEAD", folder=self.worktree)
+        empty = os.path.join(os.path.dirname(self.project), "empty")
+        os.makedirs(empty)
+        record = [sys.executable, "../../tools/record_run.py", "--label", "full", "--purpose", "Answer."]
+        command = ["env", "PATH=" + empty] + record + ["--", sys.executable, "results.py", "{run_dir}"]
+        result = self.remote("run", "machine", "--", *command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (run,) = os.listdir(self.runs_on_the_machine(commit[:12]))
+        record = json.loads(read(os.path.join(self.runs_on_the_machine(commit[:12]), run, "run.json")))
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(record["code"], {"commit": commit, "dirty": None})
+
     def test_run_refuses_a_machine_that_was_not_added(self):
         self.assert_refused(self.record("full"), "There is no machine named machine")
 
