@@ -28,7 +28,8 @@ including a follow-up, is a new experiment.
 Create an experiment with `python3 tools/new_experiment.py <slug>`. It makes a
 branch and a worktree, `.worktrees/<YYYY-MM-DD>-<slug>/`, which holds the new
 experiment folder. Do the work of the experiment inside that worktree. Write
-`PLAN.md` and `README.md` under the headings they come with.
+`PLAN.md` and `README.md` under the headings they come with. When the user
+approves the plan, set the status to `active`. Runs are refused until then.
 
 When the user agrees that an experiment is over, set the status in its
 `README.md` to `finished` or `abandoned`, commit, and run
