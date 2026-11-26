@@ -29,6 +29,11 @@ Create an experiment with `python3 tools/new_experiment.py <slug>`. It makes a
 branch and a worktree, `.worktrees/<YYYY-MM-DD>-<slug>/`, which holds the new
 experiment folder. Do the work of the experiment inside that worktree.
 
+When the user agrees that an experiment is over, set the status in its
+`README.md` to `finished` or `abandoned`, commit, and run
+`python3 tools/finish_experiment.py <name>` from the project folder. It merges
+the branch, keeps the `outputs/` folders of the runs and removes the worktree.
+
 ## Runs
 
 Every execution whose results you will use must be a run. Start a run with
