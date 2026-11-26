@@ -57,3 +57,24 @@ refuses to start while anything is uncommitted.
 - An execution that does not go through the script is a try, not a run. Do not
   quote its results.
 - When the plan does not describe a run, amend the plan before starting it.
+
+## Runs on other machines
+
+A machine is a git remote of this clone, and `git remote -v` lists the ones
+that are set up. Set a machine up once, from the project folder:
+
+    python3 tools/remote.py add <machine> <user>@<host>:<folder>
+
+To run there, put `remote.py run <machine> --` in front of the command, from
+inside the experiment folder:
+
+    python3 ../../tools/remote.py run <machine> -- python3 ../../tools/record_run.py --label <label> --purpose "<one sentence>" -- <command>
+
+- On a machine without a job scheduler, add `--detach` to a command that takes
+  long, so that it goes on after the connection closes.
+- On a cluster, the command is the submission, such as `sbatch job.sbatch`. The
+  job script is a file of the experiment, and it calls `record_run.py` as above.
+- Bring the run folders back with `python3 ../../tools/remote.py fetch <machine>`,
+  then update the table of runs and commit. The `outputs/` folders stay on the
+  machine.
+- Do not edit anything on the machine. Change it here, commit and run again.
