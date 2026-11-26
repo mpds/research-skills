@@ -330,7 +330,25 @@ class RemoteTest(unittest.TestCase):
         result = self.remote("fetch", "machine")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
-        self.assertIn("holds no runs", result.stderr)
+        self.assertIn("holds no run of this experiment that is new", result.stderr)
+
+    def test_fetch_lists_a_run_again_only_when_its_record_changed_or_it_is_still_running(self):
+        self.add_the_machine()
+        commit = self.git("rev-parse", "HEAD", folder=self.worktree)[:12]
+        self.assertEqual(self.record("full").returncode, 0)
+        (run,) = os.listdir(self.runs_on_the_machine(commit))
+        record = os.path.join(self.runs_on_the_machine(commit), run, "run.json")
+        completed = read(record)
+        self.assertEqual(self.remote("fetch", "machine").stdout, "runs/{}  completed\n".format(run))
+        again = self.remote("fetch", "machine")
+        self.assertEqual(again.stdout, "")
+        self.assertIn("holds no run of this experiment that is new", again.stderr)
+        write(record, completed.replace('"completed"', '"running"'))
+        self.assertEqual(self.remote("fetch", "machine").stdout, "runs/{}  running\n".format(run))
+        self.assertEqual(self.remote("fetch", "machine").stdout, "runs/{}  running\n".format(run))
+        write(record, completed)
+        self.assertEqual(self.remote("fetch", "machine").stdout, "runs/{}  completed\n".format(run))
+        self.assertEqual(self.remote("fetch", "machine").stdout, "")
 
     def test_a_process_is_going_while_it_is_alive(self):
         sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -403,7 +421,7 @@ class RemoteTest(unittest.TestCase):
         result = self.remote("wait", "machine", "--process", process)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "my_project, {}: ended on machine, process {}.\n".format(self.name, process))
-        self.assertIn("holds no runs", result.stderr)
+        self.assertIn("holds no run of this experiment that is new", result.stderr)
 
     def test_wait_refuses_a_machine_that_was_not_added_and_what_is_not_a_number(self):
         self.assert_refused(self.remote("wait", "machine", "--process", "12"), "There is no machine named machine")

@@ -28,7 +28,8 @@ Bring back the run folders that were made there:
     python3 ../../tools/remote.py fetch <machine>
 
 It copies the files that git does not ignore, so the outputs/ folders stay on
-the machine.
+the machine. It lists the runs whose record is new or changed here, and those
+that are still running.
 
 Wait until a job or a process on the machine is over, then bring the run
 folders back as fetch does:
@@ -306,19 +307,35 @@ def read_run_status(run):
         return "unknown"
 
 
+def read_records():
+    """The record of every run that is here, as the content of its file."""
+    records = {}
+    for run in os.listdir("runs") if os.path.isdir("runs") else []:
+        try:
+            with open(os.path.join("runs", run, "run.json"), "rb") as handle:
+                records[run] = handle.read()
+        except OSError:
+            pass
+    return records
+
+
 def fetch(machine):
     top, name = find_experiment()
     host, folder = read_address(top, machine)
     script = PACK_RUNS.format(place=shlex.quote(folder), name=shlex.quote(name))
+    before = read_records()
     packing = subprocess.Popen(command_on(host, script), stdout=subprocess.PIPE)
     runs = unpack(packing.stdout, name)
     packing.stdout.read()
     if packing.wait() != 0:
         raise Refusal("The copy from {} failed.".format(machine))
-    for run in runs:
+    after = read_records()
+    news = [run for run in runs if after.get(run) != before.get(run) or read_run_status(run) == "running"]
+    for run in news:
         print("runs/{}  {}".format(run, read_run_status(run)))
-    if not runs:
-        print("remote: the machine {} holds no runs of this experiment.".format(machine), file=sys.stderr)
+    if not news:
+        message = "remote: the machine {} holds no run of this experiment that is new, changed or still running."
+        print(message.format(machine), file=sys.stderr)
     return 0
 
 
