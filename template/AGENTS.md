@@ -74,7 +74,17 @@ inside the experiment folder:
   long, so that it goes on after the connection closes.
 - On a cluster, the command is the submission, such as `sbatch job.sbatch`. The
   job script is a file of the experiment, and it calls `record_run.py` as above.
-- Bring the run folders back with `python3 ../../tools/remote.py fetch <machine>`,
-  then update the table of runs and commit. The `outputs/` folders stay on the
-  machine.
+- To learn when a run is over, start `wait` as a background command and go on
+  with other work. It takes the number that `sbatch` or `run --detach` printed:
+
+      python3 ../../tools/remote.py wait <machine> --job <number>
+      python3 ../../tools/remote.py wait <machine> --process <number>
+
+  When the job or the process is over, it brings the run folders back and
+  prints one line for each run.
+- When the user asked for a message at the end of a run, put the command that
+  sends it after `wait` on the same line, and send what `wait` printed.
+- `python3 ../../tools/remote.py fetch <machine>` brings the run folders back
+  at any other time. After either, update the table of runs and commit. The
+  `outputs/` folders stay on the machine.
 - Do not edit anything on the machine. Change it here, commit and run again.
