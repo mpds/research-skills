@@ -13,8 +13,9 @@ method. -->
 
 ## Expected result
 
-<!-- What you expect to find, and which results would count against it. Set
-those limits here, before any run. -->
+<!-- What you expect to find, if anything, and how the result will be judged.
+Set a limit now where one can be set. Where none can, say what will be
+compared and how, and leave the verdict to the analysis. -->
 
 ## Inputs
 
