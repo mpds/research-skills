@@ -85,13 +85,14 @@ class FinishExperimentTest(unittest.TestCase):
         readme = os.path.join(self.experiment, "README.md")
         with open(readme) as handle:
             text = handle.read()
-        self.assertIn("`planned`", text)
-        write(readme, text.replace("`planned`", "`{}`".format(status)))
+        changed = re.sub(r"(?m)^\*\*Status:\*\* `\w+`", "**Status:** `{}`".format(status), text)
+        self.assertNotEqual(changed, text)
+        write(readme, changed)
         self.commit("Mark the experiment as " + status, folder=self.worktree)
 
     def record_a_run(self):
         write(os.path.join(self.experiment, "results.py"), WRITE_RESULTS)
-        self.commit("Add the script", folder=self.worktree)
+        self.set_status("active")
         record = [sys.executable, os.path.join(TOOLS, "record_run.py"), "--label", "full", "--purpose", "Answer."]
         result = self.run_in(self.experiment, record + ["--", sys.executable, "results.py", "{run_dir}"])
         self.assertEqual(result.returncode, 0, result.stderr)

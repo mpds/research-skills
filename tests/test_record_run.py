@@ -57,6 +57,7 @@ class RecordRunTest(unittest.TestCase):
         os.makedirs(self.experiment)
         os.makedirs(os.path.join(self.root, "data"))
         write(os.path.join(self.experiment, "PLAN.md"), filled("PLAN.md"))
+        write(os.path.join(self.experiment, "README.md"), filled("README.md").replace("`planned`", "`active`"))
         write(os.path.join(self.root, "data", "points.txt"), "1 2 3\n")
         write(os.path.join(self.root, ".gitignore"), "experiments/*/runs/*/outputs/\n")
         self.git("init", "-q")
@@ -158,6 +159,14 @@ class RecordRunTest(unittest.TestCase):
         self.assert_refused(result, "The plan is not ready for a run")
         self.assertIn("PLAN.md: the section 'Question' is empty", result.stderr)
         self.assertEqual(self.run_folders(), [])
+
+    def test_a_plan_that_the_user_has_not_approved_blocks_the_run(self):
+        for status in ("planned", "finished", "abandoned"):
+            with self.subTest(status):
+                write(os.path.join(self.experiment, "README.md"), filled("README.md").replace("`planned`", "`%s`" % status))
+                self.commit("Set the status to " + status)
+                self.assert_refused(self.record_results(), "A run needs the status active in README.md")
+                self.assertIn("It is {}.".format(status), self.record_results().stderr)
 
     def test_a_new_file_blocks_the_run(self):
         write(os.path.join(self.experiment, "analysis.py"), "print(1)\n")

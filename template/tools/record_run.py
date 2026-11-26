@@ -8,8 +8,9 @@ Call it from inside an experiment folder:
 
 It creates runs/<UTC timestamp>-<label>/, replaces {run_dir} in the command
 with that folder, runs the command and writes run.json there. It refuses to
-start while the repository has uncommitted changes outside run folders, and
-while PLAN.md does not pass check_experiment.py.
+start while the repository has uncommitted changes outside run folders, while
+PLAN.md does not pass check_experiment.py, and while the status in README.md is
+not active, the status that records the user's approval of the plan.
 """
 
 import argparse
@@ -30,6 +31,7 @@ SCHEMA = 1
 PLACEHOLDER = "{run_dir}"
 LABEL = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*$")
 INSIDE_A_RUN_FOLDER = re.compile(r"experiments/[^/]+/runs/")
+STATUS = re.compile(r"^\*\*Status:\*\* `(\w+)`", flags=re.MULTILINE)
 
 
 class Refusal(Exception):
@@ -77,6 +79,15 @@ def plan_problems():
     command = [sys.executable, checker, "--plan"]
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     return result.stderr.strip() if result.returncode != 0 else ""
+
+
+def read_status():
+    try:
+        with open("README.md", encoding="utf-8") as handle:
+            found = STATUS.search(handle.read())
+    except OSError:
+        return None
+    return found.group(1) if found else None
 
 
 def describe_file(path):
@@ -157,6 +168,10 @@ def record_run(options, command):
     problems = plan_problems()
     if problems:
         raise Refusal("The plan is not ready for a run.\n" + problems)
+    status = read_status()
+    if status != "active":
+        message = "A run needs the status active in README.md, which records that the user approved the plan. It is {}."
+        raise Refusal(message.format(status or "missing"))
     commit = current_commit(root)
     uncommitted = uncommitted_paths(root)
     if uncommitted:
