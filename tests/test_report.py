@@ -82,6 +82,20 @@ class ReportTest(unittest.TestCase):
         self.assertIn("\\title{TITLE}", text)
         self.assertIn("Author: AGENT $\\cdot$ Model: MODEL", text)
 
+    def test_in_a_worktree_start_names_the_project_and_not_the_worktree(self):
+        project = os.path.dirname(os.path.dirname(self.experiment))
+        identity = ("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false")
+        worktree = os.path.join(project, ".worktrees", "other")
+        for arguments in (
+            ("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "Start"),
+            ("worktree", "add", "-q", "-b", "other", worktree),
+        ):
+            subprocess.check_call(("git", "-C", project) + identity + arguments, stderr=subprocess.DEVNULL)
+        experiment = os.path.join(worktree, "experiments", "2026-01-01-toy")
+        self.assertEqual(self.report("start", cwd=experiment).returncode, 0)
+        with open(os.path.join(experiment, "report", "report.tex")) as handle:
+            self.assertIn("Project \\texttt{my\\_project}", handle.read())
+
     def test_start_refuses_to_replace_a_report(self):
         self.report("start")
         result = self.report("start")

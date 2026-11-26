@@ -39,12 +39,23 @@ def read(path):
         return handle.read()
 
 
+def project_name(folder):
+    """The name of the project folder, also when the folder given is a worktree of it."""
+    command = ("git", "-C", folder, "worktree", "list", "--porcelain")
+    try:
+        listing = subprocess.check_output(command, stderr=subprocess.DEVNULL).decode("utf-8")
+        folder = listing.splitlines()[0][len("worktree ") :]
+    except (subprocess.CalledProcessError, OSError, IndexError):
+        pass
+    return os.path.basename(folder)
+
+
 def locate():
     experiment_folder = os.path.realpath(os.getcwd())
     experiments = os.path.dirname(experiment_folder)
     if os.path.basename(experiments) != "experiments":
         raise Refusal("Call this from inside an experiment folder, experiments/<name>/.")
-    return os.path.basename(os.path.dirname(experiments)), os.path.basename(experiment_folder)
+    return project_name(os.path.dirname(experiments)), os.path.basename(experiment_folder)
 
 
 def in_typewriter(name):
