@@ -25,6 +25,10 @@ Do not add other Markdown files at the top level of an experiment.
 A change to how the question is answered is an amendment. A different question,
 including a follow-up, is a new experiment.
 
+Create an experiment with `python3 tools/new_experiment.py <slug>`. It makes a
+branch and a worktree, `.worktrees/<YYYY-MM-DD>-<slug>/`, which holds the new
+experiment folder. Do the work of the experiment inside that worktree.
+
 ## Runs
 
 Every execution whose results you will use must be a run. Start a run with
