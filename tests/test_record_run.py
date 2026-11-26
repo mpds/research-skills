@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 import os
+import platform
 import re
 import signal
 import subprocess
@@ -123,7 +124,7 @@ class RecordRunTest(unittest.TestCase):
         self.assertEqual(record["cwd"], "experiments/2026-01-01-toy")
         self.assertEqual(record["code"], {"commit": self.git("rev-parse", "HEAD"), "dirty": False})
         self.assertEqual(record["inputs"], {})
-        self.assertEqual(record["environment"]["python"], None)
+        self.assertEqual(record["environment"]["python"], platform.python_version())
         self.assertEqual(record["extra"], {})
         self.assertTrue(record["command"].endswith(" runs/{} 0".format(run_id)))
         self.assertNotIn("{run_dir}", record["command"])
@@ -211,6 +212,24 @@ class RecordRunTest(unittest.TestCase):
         expected = {"path": "data/points.txt", "bytes": 6, "sha256": hashlib.sha256(b"1 2 3\n").hexdigest()}
         self.assertEqual(record["inputs"], {"points": expected})
         self.assertEqual(record["environment"]["python"], "3.9.6")
+
+    def test_a_command_that_does_not_start_with_python_gets_no_python_version(self):
+        result = self.record("--label", "pilot", "--purpose", "Try it.", "--", "sh", "-c", 'echo 1 > "$0/n.txt"', "{run_dir}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.read_record(self.run_folders()[0])
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(record["environment"]["python"], None)
+
+    def test_a_program_that_is_only_named_python_gets_no_python_version(self):
+        program = os.path.join(self.experiment, "python")
+        write(program, '#!/bin/sh\n[ "$1" = "-c" ] && exit 1\necho 1 > "$1/n.txt"\n')
+        os.chmod(program, 0o755)
+        self.commit("Add a program")
+        result = self.record("--label", "pilot", "--purpose", "Try it.", "--", "./python", "{run_dir}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.read_record(self.run_folders()[0])
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(record["environment"]["python"], None)
 
     def test_a_missing_input_blocks_the_run(self):
         self.assert_refused(self.record_results(extra=("--input", "points=../../data/none.txt")), "not a file")

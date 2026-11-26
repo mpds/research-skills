@@ -12,6 +12,9 @@ start while the repository has uncommitted changes outside run folders, while
 PLAN.md does not pass check_experiment.py, and while the status in README.md is
 not active, the status that records the user's approval of the plan.
 
+When the command starts with a Python interpreter, the record gets the version
+of that interpreter. For another command, give the version with --python.
+
 Where git is not installed, as on the compute nodes of some clusters, it can
 start a run only in a checkout that remote.py made. It reads the commit from
 the files of that checkout and writes null for "dirty", because it cannot look
@@ -39,6 +42,7 @@ LABEL = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*$")
 INSIDE_A_RUN_FOLDER = re.compile(r"experiments/[^/]+/runs/")
 STATUS = re.compile(r"^\*\*Status:\*\* `(\w+)`", flags=re.MULTILINE)
 COMMIT = re.compile(r"[0-9a-f]{40}$|[0-9a-f]{64}$")
+PYTHON = re.compile(r"python[0-9.]*$")
 
 
 class Refusal(Exception):
@@ -116,6 +120,20 @@ def read_status():
     except OSError:
         return None
     return found.group(1) if found else None
+
+
+def python_version_of(command):
+    """The version of the Python interpreter that the command starts with, or None for another command."""
+    if not PYTHON.match(os.path.basename(command[0])):
+        return None
+    question = [command[0], "-c", "import platform; print(platform.python_version())"]
+    try:
+        answer = subprocess.run(
+            question, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=60
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return answer.stdout.strip() or None if answer.returncode == 0 else None
 
 
 def describe_file(path):
@@ -236,7 +254,7 @@ def record_run(options, command):
         "host": socket.gethostname(),
         "code": {"commit": commit, "dirty": False if has_git else None},
         "inputs": inputs,
-        "environment": {"platform": platform.platform(), "python": options.python},
+        "environment": {"platform": platform.platform(), "python": options.python or python_version_of(command)},
         "outputs": {},
         "extra": {},
     }
@@ -267,7 +285,7 @@ def parse_arguments(arguments):
     parser.add_argument("--label", required=True, help="short name of the run, such as pilot or full")
     parser.add_argument("--purpose", required=True, help="one sentence on what the run is for")
     parser.add_argument("--input", action="append", default=[], metavar="NAME=PATH", help="a file the command reads")
-    parser.add_argument("--python", metavar="VERSION", help="Python version the command runs on")
+    parser.add_argument("--python", metavar="VERSION", help="Python version, for a command that does not start with python")
     options = parser.parse_args(arguments[:split])
     command = arguments[split + 1 :]
     if not command:
