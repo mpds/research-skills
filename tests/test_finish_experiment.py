@@ -1,0 +1,205 @@
+"""Tests for template/tools/finish_experiment.py. Standard library only, so they also run on Python 3.6."""
+
+import ast
+import datetime
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools")
+SCRIPT = os.path.join(TOOLS, "finish_experiment.py")
+IDENTITY = {
+    "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.org",
+    "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.org",
+}
+IGNORED = ".worktrees/\nexperiments/*/runs/*/outputs/\nexperiments/*/report/build/\n"
+WRITE_RESULTS = (
+    "import os, sys\n"
+    "os.makedirs(os.path.join(sys.argv[1], 'outputs'))\n"
+    "open(os.path.join(sys.argv[1], 'summary.json'), 'w').write('{}\\n')\n"
+    "open(os.path.join(sys.argv[1], 'outputs', 'table.csv'), 'w').write('a,b\\n1,2\\n')\n"
+)
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as handle:
+        handle.write(text)
+
+
+class FinishExperimentTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.project = os.path.join(os.path.realpath(self.temporary.name), "my_project")
+        write(os.path.join(self.project, ".gitignore"), IGNORED)
+        write(os.path.join(self.project, "shared.txt"), "one\n")
+        self.git("init", "-q")
+        self.git("config", "commit.gpgsign", "false")
+        self.commit("Start")
+        self.name = datetime.date.today().isoformat() + "-toy"
+        self.worktree = os.path.join(self.project, ".worktrees", self.name)
+        self.experiment = os.path.join(self.worktree, "experiments", self.name)
+        created = self.run_in(self.project, [sys.executable, os.path.join(TOOLS, "new_experiment.py"), "toy"])
+        self.assertEqual(created.returncode, 0, created.stderr)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def run_in(self, folder, command):
+        return subprocess.run(
+            command,
+            cwd=folder,
+            env=dict(os.environ, **IDENTITY),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        )
+
+    def git(self, *arguments, **options):
+        result = self.run_in(options.get("folder", self.project), ("git",) + arguments)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def commit(self, message, folder=None):
+        self.git("add", "-A", folder=folder or self.project)
+        self.git("commit", "-q", "-m", message, folder=folder or self.project)
+
+    def set_status(self, status):
+        readme = os.path.join(self.experiment, "README.md")
+        with open(readme) as handle:
+            text = handle.read()
+        self.assertIn("`planned`", text)
+        write(readme, text.replace("`planned`", "`{}`".format(status)))
+        self.commit("Mark the experiment as " + status, folder=self.worktree)
+
+    def record_a_run(self):
+        write(os.path.join(self.experiment, "results.py"), WRITE_RESULTS)
+        self.commit("Add the script", folder=self.worktree)
+        record = [sys.executable, os.path.join(TOOLS, "record_run.py"), "--label", "full", "--purpose", "Answer."]
+        result = self.run_in(self.experiment, record + ["--", sys.executable, "results.py", "{run_dir}"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.commit("Add the run", folder=self.worktree)
+        (run,) = os.listdir(os.path.join(self.experiment, "runs"))
+        with open(os.path.join(self.experiment, "runs", run, "run.json")) as handle:
+            return run, json.load(handle)["code"]["commit"]
+
+    def finish(self, folder=None, name=None):
+        return self.run_in(folder or self.project, [sys.executable, SCRIPT, name or self.name])
+
+    def assert_refused(self, result, message):
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(message, result.stderr)
+
+    def assert_nothing_changed(self, head):
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertTrue(os.path.isdir(self.worktree))
+        self.git("show-ref", "--verify", "--quiet", "refs/heads/" + self.name)
+
+    def assert_finished(self, result, subject):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), os.path.join(self.project, "experiments", self.name))
+        self.assertEqual(self.git("log", "-1", "--format=%s"), subject)
+        self.assertEqual(len(self.git("log", "-1", "--format=%P").split()), 2)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertFalse(os.path.exists(self.worktree))
+        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
+        self.assertEqual(self.git("branch", "--list", self.name), "")
+
+    def test_it_merges_keeps_the_outputs_and_removes_the_worktree_and_the_branch(self):
+        head = self.git("rev-parse", "HEAD")
+        run, commit_of_the_run = self.record_a_run()
+        write(os.path.join(self.experiment, "report", "build", "report.log"), "x\n")
+        self.set_status("finished")
+        self.assert_finished(self.finish(), "Finish experiment " + self.name)
+        self.assertEqual(self.git("rev-parse", "HEAD^1"), head)
+        self.git("merge-base", "--is-ancestor", commit_of_the_run, "HEAD")
+        merged = os.path.join(self.project, "experiments", self.name)
+        with open(os.path.join(merged, "runs", run, "outputs", "table.csv")) as handle:
+            self.assertEqual(handle.read(), "a,b\n1,2\n")
+        self.assertTrue(os.path.isfile(os.path.join(merged, "runs", run, "summary.json")))
+        self.assertFalse(os.path.exists(os.path.join(merged, "report")))
+
+    def test_an_abandoned_experiment_is_merged_too(self):
+        self.set_status("abandoned")
+        self.assert_finished(self.finish(), "Abandon experiment " + self.name)
+        self.assertTrue(os.path.isfile(os.path.join(self.project, "experiments", self.name, "PLAN.md")))
+
+    def test_a_change_on_the_other_side_that_does_not_conflict_is_merged(self):
+        write(os.path.join(self.project, "other.txt"), "x\n")
+        self.commit("Something else")
+        self.set_status("finished")
+        self.assert_finished(self.finish(), "Finish experiment " + self.name)
+
+    def test_a_conflict_is_left_for_the_worktree_and_the_project_folder_is_as_it_was(self):
+        write(os.path.join(self.worktree, "shared.txt"), "two\n")
+        self.set_status("finished")
+        write(os.path.join(self.project, "shared.txt"), "three\n")
+        self.commit("Change the same file")
+        head = self.git("rev-parse", "HEAD")
+        branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        result = self.finish()
+        self.assert_refused(result, "The merge into {} failed".format(branch))
+        self.assertIn("shared.txt", result.stderr)
+        self.assert_nothing_changed(head)
+
+        merge = self.run_in(self.worktree, ["git", "merge", "-q", branch])
+        self.assertNotEqual(merge.returncode, 0)
+        write(os.path.join(self.worktree, "shared.txt"), "two and three\n")
+        self.commit("Merge the other side", folder=self.worktree)
+        self.assert_finished(self.finish(), "Finish experiment " + self.name)
+        with open(os.path.join(self.project, "shared.txt")) as handle:
+            self.assertEqual(handle.read(), "two and three\n")
+
+    def test_it_refuses_while_the_status_is_not_finished_or_abandoned(self):
+        head = self.git("rev-parse", "HEAD")
+        self.assert_refused(self.finish(), "It is planned.")
+        self.set_status("active")
+        self.assert_refused(self.finish(), "It is active.")
+        self.assert_nothing_changed(head)
+
+    def test_it_refuses_while_the_worktree_has_uncommitted_files(self):
+        head = self.git("rev-parse", "HEAD")
+        self.set_status("finished")
+        write(os.path.join(self.experiment, "NOTES.md"), "# Notes\n")
+        write(os.path.join(self.worktree, "shared.txt"), "two\n")
+        result = self.finish()
+        self.assert_refused(result, "Commit these files in the worktree first")
+        self.assertIn("  experiments/{}/NOTES.md\n".format(self.name), result.stderr)
+        self.assertIn("  shared.txt\n", result.stderr)
+        self.assert_nothing_changed(head)
+
+    def test_it_refuses_while_a_run_is_recorded_as_running(self):
+        head = self.git("rev-parse", "HEAD")
+        write(os.path.join(self.experiment, "runs", "2026-01-01T000000Z-long", "run.json"), '{"status": "running"}\n')
+        self.set_status("finished")
+        self.assert_refused(self.finish(), "still running: 2026-01-01T000000Z-long")
+        self.assert_nothing_changed(head)
+
+    def test_it_refuses_to_replace_outputs_that_the_project_folder_already_has(self):
+        head = self.git("rev-parse", "HEAD")
+        run, _ = self.record_a_run()
+        self.set_status("finished")
+        inside = os.path.join("experiments", self.name, "runs", run, "outputs")
+        write(os.path.join(self.project, inside, "older.csv"), "x\n")
+        self.assert_refused(self.finish(), "already has these folders")
+        self.assert_nothing_changed(head)
+
+    def test_it_refuses_from_inside_the_worktree(self):
+        self.set_status("finished")
+        self.assert_refused(self.finish(folder=self.experiment), "Call this from the project folder")
+        self.assertTrue(os.path.isdir(self.worktree))
+
+    def test_it_refuses_an_experiment_without_a_worktree(self):
+        self.assert_refused(self.finish(name="2026-01-01-other"), "There is no worktree")
+
+    def test_the_script_uses_only_syntax_that_python_3_6_has(self):
+        with open(SCRIPT) as handle:
+            ast.parse(handle.read(), feature_version=(3, 6))
+
+
+if __name__ == "__main__":
+    unittest.main()
