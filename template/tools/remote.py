@@ -29,7 +29,8 @@ Bring back the run folders that were made there:
 
 It copies the files that git does not ignore, so the outputs/ folders stay on
 the machine. It lists the runs whose record is new or changed here, and those
-that are still running.
+that are still running. A record that has ended here is not replaced by one
+that says running, so a run that mark_dead.py marked stays marked.
 
 Wait until a job or a process on the machine is over, then bring the run
 folders back as fetch does:
@@ -46,6 +47,7 @@ The address may also be a folder on this machine, given as an absolute path.
 """
 
 import argparse
+import io
 import json
 import os
 import posixpath
@@ -289,14 +291,28 @@ def unpack(stream, name):
             inside_runs = parts[:3] == ["experiments", name, "runs"] and len(parts) > 4 and ".." not in parts
             if not (member.isfile() and inside_runs):
                 continue
+            content = archives.extractfile(member)
+            if parts[4:] == ["run.json"]:
+                content = io.BytesIO(content.read())
+                ended_here = read_run_status(parts[3]) not in ("running", "unknown")
+                if ended_here and status_in(content.getvalue()) == "running":
+                    continue
             target = os.path.join("runs", *parts[3:])
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(target, "wb") as handle:
-                shutil.copyfileobj(archives.extractfile(member), handle)
+                shutil.copyfileobj(content, handle)
             runs.add(parts[3])
     except tarfile.ReadError:
         pass
     return sorted(runs)
+
+
+def status_in(record):
+    """The status that the content of a record gives, or None when it cannot be read."""
+    try:
+        return json.loads(record.decode("utf-8")).get("status")
+    except (ValueError, AttributeError):
+        return None
 
 
 def read_run_status(run):

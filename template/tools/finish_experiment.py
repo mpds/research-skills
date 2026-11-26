@@ -118,7 +118,8 @@ def check(project, worktree, name):
     records = read_records(os.path.join(worktree, "experiments", name))
     running = [run for run, record in records.items() if record.get("status") == "running"]
     if running:
-        raise Refusal("These runs are recorded as still running: " + ", ".join(running))
+        message = "These runs are recorded as still running: {}\nMark a run that was killed outright with mark_dead.py."
+        raise Refusal(message.format(", ".join(running)))
     lost = [run for run, record in records.items() if not has_commit(worktree, record)]
     if lost:
         message = "The history of the branch no longer has the commits that these runs name, as after a rebase: "

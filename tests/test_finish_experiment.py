@@ -194,7 +194,9 @@ class FinishExperimentTest(unittest.TestCase):
         record = {"status": "running", "code": {"commit": head}}
         write(os.path.join(self.experiment, "runs", "2026-01-01T000000Z-long", "run.json"), json.dumps(record))
         self.set_status("finished")
-        self.assert_refused(self.finish(), "still running: 2026-01-01T000000Z-long")
+        refused = self.finish()
+        self.assert_refused(refused, "still running: 2026-01-01T000000Z-long")
+        self.assertIn("mark_dead.py", refused.stderr)
         self.assert_nothing_changed(head)
 
     def test_it_refuses_when_the_history_has_lost_the_commit_of_a_run(self):

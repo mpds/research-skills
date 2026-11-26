@@ -84,6 +84,8 @@ inside the experiment folder:
   prints one line for each run.
 - When the user asked for a message at the end of a run, put the command that
   sends it after `wait` on the same line, and send what `wait` printed.
+- A run that is still `running` after `wait` ended was killed outright. Mark it
+  with `python3 ../../tools/mark_dead.py <run>`.
 - `python3 ../../tools/remote.py fetch <machine>` brings the run folders back
   at any other time. After either, update the table of runs and commit. The
   `outputs/` folders stay on the machine.
