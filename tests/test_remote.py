@@ -8,12 +8,14 @@ import datetime
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools")
 SCRIPT = os.path.join(TOOLS, "remote.py")
@@ -75,11 +77,11 @@ class RemoteTest(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def run_in(self, folder, command):
+    def run_in(self, folder, command, environment=None):
         return subprocess.run(
             command,
             cwd=folder,
-            env=dict(os.environ, **IDENTITY),
+            env=dict(os.environ, **dict(IDENTITY, **(environment or {}))),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             universal_newlines=True,
@@ -96,7 +98,8 @@ class RemoteTest(unittest.TestCase):
 
     def remote(self, *arguments, **options):
         folder = options.get("folder", self.experiment)
-        return self.run_in(folder, [sys.executable, os.path.join(self.project, "tools", "remote.py")] + list(arguments))
+        command = [sys.executable, os.path.join(self.project, "tools", "remote.py")] + list(arguments)
+        return self.run_in(folder, command, options.get("environment"))
 
     def add_the_machine(self):
         added = self.remote("add", "machine", self.machine, folder=self.project)
@@ -116,6 +119,18 @@ class RemoteTest(unittest.TestCase):
     def assert_refused(self, result, message):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn(message, result.stderr)
+
+    def path_with_squeue(self, script):
+        """A PATH that starts with a folder whose squeue is the given shell script."""
+        folder = os.path.join(os.path.dirname(self.project), "bin")
+        write(os.path.join(folder, "squeue"), "#!/bin/sh\n" + script + "\n")
+        os.chmod(os.path.join(folder, "squeue"), 0o755)
+        return folder + os.pathsep + os.environ["PATH"]
+
+    def process_that_is_over(self):
+        process = subprocess.Popen([sys.executable, "-c", "pass"])
+        process.wait()
+        return str(process.pid)
 
     def test_add_makes_a_repository_that_receives_pushes_and_names_it_as_a_remote(self):
         self.add_the_machine()
@@ -316,6 +331,86 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertIn("holds no runs", result.stderr)
+
+    def test_a_process_is_going_while_it_is_alive(self):
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            self.assertIs(remote.is_going(None, "process", [str(sleeper.pid)]), True)
+            self.assertIs(remote.is_going(None, "process", [self.process_that_is_over(), str(sleeper.pid)]), True)
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+        self.assertIs(remote.is_going(None, "process", [str(sleeper.pid)]), False)
+
+    def test_a_job_is_going_until_slurm_lists_it_as_over_or_no_longer_knows_it(self):
+        answers = [
+            ("echo RUNNING", True),
+            ("echo PENDING; echo COMPLETED", True),
+            ("echo COMPLETING", True),
+            ("echo COMPLETED; echo TIMEOUT", False),
+            ("true", False),
+            ("echo 'slurm_load_jobs error: Invalid job id specified' >&2; exit 1", False),
+            ("echo 'slurm_load_jobs error: Socket timed out on send/recv operation' >&2; exit 1", None),
+        ]
+        for script, expected in answers:
+            with mock.patch.dict(os.environ, {"PATH": self.path_with_squeue(script)}):
+                self.assertIs(remote.is_going(None, "job", ["12"]), expected, script)
+
+    def test_asking_about_a_job_is_refused_where_slurm_is_not_installed(self):
+        folder = os.path.join(os.path.dirname(self.project), "only_sh")
+        os.makedirs(folder)
+        os.symlink(shutil.which("sh"), os.path.join(folder, "sh"))
+        with mock.patch.dict(os.environ, {"PATH": folder}):
+            with self.assertRaisesRegex(remote.Refusal, "has no squeue"):
+                remote.is_going(None, "job", ["12"])
+
+    def test_wait_ends_when_the_process_is_over_and_brings_the_runs_back(self):
+        self.add_the_machine()
+        started = self.record("full", "--detach")
+        self.assertEqual(started.returncode, 0, started.stderr)
+        process = re.search(r"as process (\d+)", started.stderr).group(1)
+        result = self.remote("wait", "machine", "--process", process, "--every", "0.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        what_ended, run_line = result.stdout.splitlines()
+        self.assertEqual(what_ended, "my_project, {}: ended on machine, process {}.".format(self.name, process))
+        (run,) = os.listdir(os.path.join(self.experiment, "runs"))
+        self.assertEqual(run_line, "runs/{}  completed".format(run))
+
+    def test_wait_asks_again_while_the_job_is_going_and_while_the_machine_gives_no_answer(self):
+        self.add_the_machine()
+        self.assertEqual(self.record("full").returncode, 0)
+        questions = os.path.join(os.path.dirname(self.project), "questions")
+        path = self.path_with_squeue(
+            'echo "$@" >> {0}\n'
+            'case $(wc -l < {0} | tr -d " ") in\n'
+            "1) echo PENDING ;;\n"
+            "2|3) echo 'slurm_load_jobs error: Socket timed out' >&2; exit 1 ;;\n"
+            "4) echo RUNNING ;;\n"
+            "*) echo COMPLETED ;;\n"
+            "esac".format(shlex.quote(questions))
+        )
+        result = self.remote("wait", "machine", "--job", "12", "13_4", "--every", "0.05", environment={"PATH": path})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(read(questions).splitlines(), ["--noheader --format=%T --jobs=12,13_4"] * 5)
+        self.assertEqual(result.stderr.count("gave no answer"), 1)
+        what_ended, run_line = result.stdout.splitlines()
+        self.assertEqual(what_ended, "my_project, {}: ended on machine, job 12 13_4.".format(self.name))
+        self.assertRegex(run_line, r"^runs/\S+-full  completed$")
+
+    def test_wait_says_what_ended_when_no_run_was_made(self):
+        self.add_the_machine()
+        process = self.process_that_is_over()
+        result = self.remote("wait", "machine", "--process", process)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "my_project, {}: ended on machine, process {}.\n".format(self.name, process))
+        self.assertIn("holds no runs", result.stderr)
+
+    def test_wait_refuses_a_machine_that_was_not_added_and_what_is_not_a_number(self):
+        self.assert_refused(self.remote("wait", "machine", "--process", "12"), "There is no machine named machine")
+        self.add_the_machine()
+        self.assert_refused(self.remote("wait", "machine", "--job", "12; ls"), "is not the number of a job")
+        self.assert_refused(self.remote("wait", "machine", "--process", "12_3"), "is not the number of a process")
+        self.assertEqual(self.remote("wait", "machine").returncode, 2)
 
     def test_the_script_uses_only_syntax_that_python_3_6_has(self):
         with open(SCRIPT) as handle:

@@ -30,6 +30,17 @@ Bring back the run folders that were made there:
 It copies the files that git does not ignore, so the outputs/ folders stay on
 the machine.
 
+Wait until a job or a process on the machine is over, then bring the run
+folders back as fetch does:
+
+    python3 ../../tools/remote.py wait <machine> --job <number>
+    python3 ../../tools/remote.py wait <machine> --process <number>
+
+A job is one of Slurm, with the number that sbatch printed. A process is the
+one that run --detach started. It asks the machine once a minute, and it goes
+on asking while the machine gives no answer. Then it prints one line that says
+what ended and where, and the lines of fetch.
+
 The address may also be a folder on this machine, given as an absolute path.
 """
 
@@ -54,6 +65,12 @@ RECEIVES_PUSHES = '[ "$(git -C {0} rev-parse --git-dir 2>/dev/null)" = . ]'
 NOT_PREPARED = 96
 CHANGED = 97
 STATUS = re.compile(r"^\*\*Status:\*\* `(\w+)`", flags=re.MULTILINE)
+ASK = {"job": "squeue --noheader --format=%T --jobs={}", "process": "ps -o pid= -p {}"}
+NUMBER = {"job": re.compile(r"[0-9]+(_[0-9]+)?$"), "process": re.compile(r"[0-9]+$")}
+STATES_OF_A_JOB_THAT_IS_OVER = {
+    "BOOT_FAIL", "CANCELLED", "COMPLETED", "DEADLINE", "FAILED", "NODE_FAIL", "OUT_OF_MEMORY", "PREEMPTED", "TIMEOUT",
+}
+NO_SUCH_PROGRAM = 127
 
 MAKE_REPOSITORY = """
 if {receives_pushes}; then exit 0; fi
@@ -305,6 +322,47 @@ def fetch(machine):
     return 0
 
 
+def find_project_name(top):
+    """The name of the folder of the clone, which its worktrees share."""
+    folder_of_git = git(top, "rev-parse", "--git-common-dir")[1]
+    return os.path.basename(os.path.dirname(os.path.realpath(os.path.join(top, folder_of_git))))
+
+
+def is_going(host, kind, numbers):
+    """Whether one of the jobs or processes is still going. None when the machine gave no answer."""
+    answer = subprocess.run(command_on(host, ASK[kind].format(",".join(numbers))), **CAPTURED)
+    if answer.returncode == NO_SUCH_PROGRAM:
+        raise Refusal("The machine has no {}, so it cannot tell about a {}.".format(ASK[kind].split()[0], kind))
+    if kind == "process":
+        # ps lists the processes that are alive, and it exits with 1 when none is.
+        return bool(answer.stdout.strip()) if answer.returncode in (0, 1) else None
+    if answer.returncode == 0:
+        # squeue lists a job for some minutes after its end, in the state it ended in.
+        return any(state not in STATES_OF_A_JOB_THAT_IS_OVER for state in answer.stdout.split())
+    # Asked about one job that is over for longer, squeue says that it does not know the job.
+    return False if "Invalid job id" in answer.stderr else None
+
+
+def wait(machine, kind, numbers, every):
+    top, name = find_experiment()
+    host, _ = read_address(top, machine)
+    for number in numbers:
+        if not NUMBER[kind].match(number):
+            raise Refusal("{} is not the number of a {}.".format(number, kind))
+    answered = True
+    while True:
+        going = is_going(host, kind, numbers)
+        if going is False:
+            break
+        if going is None and answered:
+            message = "remote: the machine {} gave no answer. Asking again every {:g} s."
+            print(message.format(machine, every), file=sys.stderr)
+        answered = going is not None
+        time.sleep(every)
+    print("{}, {}: ended on {}, {} {}.".format(find_project_name(top), name, machine, kind, " ".join(numbers)))
+    return fetch(machine)
+
+
 def parse_arguments(arguments):
     split = arguments.index("--") if "--" in arguments else len(arguments)
     parser = argparse.ArgumentParser(description="Run an experiment on another machine and bring its run folders back.")
@@ -318,6 +376,12 @@ def parse_arguments(arguments):
     running.add_argument("--detach", action="store_true", help="let the command run on after the connection closes")
     fetching = actions.add_parser("fetch", help="bring back the run folders that were made on a machine")
     fetching.add_argument("machine")
+    waiting = actions.add_parser("wait", help="wait until a job or a process on a machine is over, then fetch")
+    waiting.add_argument("machine")
+    what = waiting.add_mutually_exclusive_group(required=True)
+    what.add_argument("--job", nargs="+", metavar="NUMBER", help="jobs of Slurm, as sbatch numbered them")
+    what.add_argument("--process", nargs="+", metavar="NUMBER", help="processes that run --detach started")
+    waiting.add_argument("--every", type=float, default=60, metavar="SECONDS", help="time between two questions")
     options = parser.parse_args(arguments[:split])
     command = arguments[split + 1 :]
     if options.action == "run" and not command:
@@ -332,6 +396,9 @@ def main():
             return add(options.machine, options.address)
         if options.action == "run":
             return run(options.machine, command, options.detach)
+        if options.action == "wait":
+            kind = "job" if options.job else "process"
+            return wait(options.machine, kind, options.job or options.process, options.every)
         return fetch(options.machine)
     except Refusal as refusal:
         print("remote: {}".format(refusal), file=sys.stderr)
