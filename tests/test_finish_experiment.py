@@ -174,9 +174,19 @@ class FinishExperimentTest(unittest.TestCase):
 
     def test_it_refuses_while_a_run_is_recorded_as_running(self):
         head = self.git("rev-parse", "HEAD")
-        write(os.path.join(self.experiment, "runs", "2026-01-01T000000Z-long", "run.json"), '{"status": "running"}\n')
+        record = {"status": "running", "code": {"commit": head}}
+        write(os.path.join(self.experiment, "runs", "2026-01-01T000000Z-long", "run.json"), json.dumps(record))
         self.set_status("finished")
         self.assert_refused(self.finish(), "still running: 2026-01-01T000000Z-long")
+        self.assert_nothing_changed(head)
+
+    def test_it_refuses_when_the_history_has_lost_the_commit_of_a_run(self):
+        head = self.git("rev-parse", "HEAD")
+        run, _ = self.record_a_run()
+        self.git("reset", "-q", "--soft", "HEAD~2", folder=self.worktree)
+        self.commit("Squash the script and the run", folder=self.worktree)
+        self.set_status("finished")
+        self.assert_refused(self.finish(), "as after a rebase: " + run)
         self.assert_nothing_changed(head)
 
     def test_it_refuses_to_replace_outputs_that_the_project_folder_already_has(self):

@@ -13,8 +13,9 @@ removes the worktree and deletes the branch. Everything else that git ignores
 in the worktree is deleted with it.
 
 It refuses while the worktree has uncommitted files, while the status in the
-experiment's README.md is neither finished nor abandoned, and while a run is
-recorded as running. It does not resolve conflicts: when the merge fails, it
+experiment's README.md is neither finished nor abandoned, while a run is
+recorded as running, and when the history of the branch has lost the commit
+that a run names. It does not resolve conflicts: when the merge fails, it
 undoes the merge and says so.
 """
 
@@ -63,17 +64,21 @@ def read_status(readme):
     return found.group(1) if found else None
 
 
-def running_runs(experiment_folder):
-    running = []
+def read_records(experiment_folder):
+    """The record of each run of the experiment, by the name of the run."""
+    records = {}
     for path in sorted(glob.glob(os.path.join(experiment_folder, "runs", "*", "run.json"))):
         try:
             with open(path, encoding="utf-8") as handle:
-                status = json.load(handle).get("status")
+                records[os.path.basename(os.path.dirname(path))] = json.load(handle)
         except ValueError:
             raise Refusal("This run record cannot be read: " + path)
-        if status == "running":
-            running.append(os.path.basename(os.path.dirname(path)))
-    return running
+    return records
+
+
+def has_commit(worktree, record):
+    commit = record.get("code", {}).get("commit") or "none"
+    return git(worktree, "merge-base", "--is-ancestor", commit, "HEAD")[0]
 
 
 def output_folders(worktree):
@@ -98,9 +103,14 @@ def check(project, worktree, name):
     if status not in VERBS:
         message = "Set the status in the experiment's README.md to finished or abandoned first. It is {}."
         raise Refusal(message.format(status or "missing"))
-    running = running_runs(os.path.join(worktree, "experiments", name))
+    records = read_records(os.path.join(worktree, "experiments", name))
+    running = [run for run, record in records.items() if record.get("status") == "running"]
     if running:
         raise Refusal("These runs are recorded as still running: " + ", ".join(running))
+    lost = [run for run, record in records.items() if not has_commit(worktree, record)]
+    if lost:
+        message = "The history of the branch no longer has the commits that these runs name, as after a rebase: "
+        raise Refusal(message + ", ".join(lost))
     outputs = output_folders(worktree)
     taken = [path for path in outputs if os.path.exists(os.path.join(project, path))]
     if taken:
