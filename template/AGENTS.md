@@ -57,6 +57,10 @@ refuses to start while anything is uncommitted.
 - An execution that does not go through the script is a try, not a run. Do not
   quote its results.
 - When the plan does not describe a run, amend the plan before starting it.
+- The files that define the environment of the command, such as a lock file or
+  the definition of a container, are committed. Name a file that is too large
+  to commit, such as a container image, with `--input <name>=<path>`, which
+  records its size and hash.
 
 ## Runs on other machines
 
@@ -74,6 +78,8 @@ inside the experiment folder:
   long, so that it goes on after the connection closes.
 - On a cluster, the command is the submission, such as `sbatch job.sbatch`. The
   job script is a file of the experiment, and it calls `record_run.py` as above.
+- Where the nodes that run jobs have no internet, build the environment on the
+  login node before the submission, with `remote.py run <machine> -- <command>`.
 - To learn when a run is over, start `wait` as a background command and go on
   with other work. It takes the number that `sbatch` or `run --detach` printed:
 
