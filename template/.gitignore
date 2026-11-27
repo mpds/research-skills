@@ -2,3 +2,4 @@ experiments/*/runs/*/outputs/
 experiments/*/report/build/
 .worktrees/
 slurm-*.out
+__pycache__/
