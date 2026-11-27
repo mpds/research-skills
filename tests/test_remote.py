@@ -223,6 +223,7 @@ class RemoteTest(unittest.TestCase):
         for options in [(), ("--detach",)]:
             result = self.record("two", *options)
             self.assert_refused(result, "Nothing may be edited in a checkout")
+            self.assertIn("Files that a build makes belong in .gitignore.", result.stderr)
             self.assertIn("slurm-1.out", result.stderr)
             self.assertIn("results.py", result.stderr)
         self.assertEqual(len(os.listdir(self.runs_on_the_machine(commit))), 1)

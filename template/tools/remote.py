@@ -268,7 +268,8 @@ def run(machine, command, detach):
     if exit_code == CHANGED:
         message = (
             "The checkout of the commit {} on {} holds the new or changed files listed above. Nothing may be "
-            "edited in a checkout: delete them there, or commit a change here, which gets a checkout of its own."
+            "edited in a checkout: delete them there, or commit a change here, which gets a checkout of its own. "
+            "Files that a build makes belong in .gitignore."
         )
         raise Refusal(message.format(commit[:12], machine))
     if not detach:
