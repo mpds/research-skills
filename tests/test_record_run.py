@@ -19,11 +19,12 @@ SCRIPT = os.path.join(TOOLS, "record_run.py")
 WRITE_RESULTS = (
     "import os, sys\n"
     "run = sys.argv[1]\n"
-    "os.makedirs(os.path.join(run, 'outputs'))\n"
     "open(os.path.join(run, 'summary.json'), 'w').write('{}\\n')\n"
     "open(os.path.join(run, 'outputs', 'table.csv'), 'w').write('a,b\\n1,2\\n')\n"
     "sys.exit(int(sys.argv[2]) if len(sys.argv) > 2 else 0)\n"
 )
+WRITE_SUMMARY = "import os, sys\nopen(os.path.join(sys.argv[1], 'summary.json'), 'w').write('{}\\n')\n"
+COPY = "import os, shutil, sys\nshutil.copy(sys.argv[1], os.path.join(sys.argv[2], 'outputs', 'copy.csv'))\n"
 WAIT = (
     "import os, sys, time\n"
     "open(os.path.join(sys.argv[1], 'started'), 'w').close()\n"
@@ -60,7 +61,7 @@ class RecordRunTest(unittest.TestCase):
         write(os.path.join(self.experiment, "PLAN.md"), filled("PLAN.md"))
         write(os.path.join(self.experiment, "README.md"), filled("README.md").replace("`planned`", "`active`"))
         write(os.path.join(self.root, "data", "points.txt"), "1 2 3\n")
-        write(os.path.join(self.root, ".gitignore"), "experiments/*/runs/*/outputs/\n")
+        write(os.path.join(self.root, ".gitignore"), "experiments/*/runs/*/outputs\n/outputs/\n.worktrees/\ncheckouts/\n")
         self.git("init", "-q")
         self.commit("Start")
 
@@ -86,11 +87,16 @@ class RecordRunTest(unittest.TestCase):
             universal_newlines=True,
         )
 
-    def record_results(self, label="pilot", exit_code=0, extra=()):
+    def record_results(self, label="pilot", exit_code=0, extra=(), cwd=None):
         return self.record(
             "--label", label, "--purpose", "Try it.", *extra,
-            "--", sys.executable, "-c", WRITE_RESULTS, "{run_dir}", str(exit_code)
+            "--", sys.executable, "-c", WRITE_RESULTS, "{run_dir}", str(exit_code), cwd=cwd or self.experiment
         )
+
+    def add_worktree(self, folder):
+        """Another worktree of the repository inside the project folder. Return its experiment folder."""
+        self.git("worktree", "add", "-q", "--detach", os.path.join(self.root, folder))
+        return os.path.join(self.root, folder, "experiments", "2026-01-01-toy")
 
     def run_folders(self):
         runs = os.path.join(self.experiment, "runs")
@@ -136,6 +142,54 @@ class RecordRunTest(unittest.TestCase):
         self.assertEqual(list(outputs), ["outputs/table.csv", "summary.json"])
         self.assertEqual(outputs["summary.json"], {"bytes": 3, "sha256": hashlib.sha256(b"{}\n").hexdigest()})
         self.assertEqual(outputs["outputs/table.csv"]["bytes"], 8)
+
+    def test_the_outputs_of_a_run_are_kept_outside_the_run_folder_behind_a_link(self):
+        self.record_results()
+        (run_id,) = self.run_folders()
+        link = os.path.join(self.experiment, "runs", run_id, "outputs")
+        kept = os.path.join(self.root, "outputs", "2026-01-01-toy", run_id)
+        self.assertTrue(os.path.islink(link))
+        self.assertFalse(os.path.isabs(os.readlink(link)))
+        self.assertEqual(os.path.realpath(link), kept)
+        self.assertEqual(os.listdir(kept), ["table.csv"])
+        self.git("check-ignore", "--quiet", link)
+        self.git("check-ignore", "--quiet", os.path.join(kept, "table.csv"))
+
+    def test_a_run_that_writes_no_outputs_keeps_neither_the_folder_nor_the_link(self):
+        result = self.record(
+            "--label", "pilot", "--purpose", "Try it.", "--", sys.executable, "-c", WRITE_SUMMARY, "{run_dir}"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (run_id,) = self.run_folders()
+        self.assertEqual(sorted(os.listdir(os.path.join(self.experiment, "runs", run_id))), ["run.json", "summary.json"])
+        self.assertEqual(os.listdir(os.path.join(self.root, "outputs", "2026-01-01-toy")), [])
+        self.assertEqual(list(self.read_record(run_id)["outputs"]), ["summary.json"])
+
+    def test_a_run_in_one_worktree_reads_the_outputs_of_a_run_that_another_worktree_made(self):
+        first = self.add_worktree(".worktrees/first")
+        second = self.add_worktree("checkouts/0123456789ab")
+        self.assertEqual(self.record_results(label="train", cwd=first).returncode, 0)
+        (earlier,) = os.listdir(os.path.join(first, "runs"))
+        table = "runs/{}/outputs/table.csv".format(earlier)
+        result = self.record(
+            "--label", "evaluate", "--purpose", "Try it.", "--input", "table=" + table,
+            "--", sys.executable, "-c", COPY, table, "{run_dir}", cwd=second,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        later = [run for run in os.listdir(os.path.join(second, "runs")) if run != earlier][0]
+        self.assertEqual(sorted(os.listdir(os.path.join(self.root, "outputs", "2026-01-01-toy"))), sorted([earlier, later]))
+        with open(os.path.join(second, "runs", later, "run.json")) as handle:
+            record = json.load(handle)
+        self.assertEqual(record["inputs"]["table"]["path"], "experiments/2026-01-01-toy/" + table)
+        self.assertEqual(record["inputs"]["table"]["sha256"], hashlib.sha256(b"a,b\n1,2\n").hexdigest())
+        self.assertEqual(list(record["outputs"]), ["outputs/copy.csv"])
+        untracked = self.git("-C", second, "status", "--porcelain", "--untracked-files=all")
+        self.assertEqual(untracked, "?? experiments/2026-01-01-toy/runs/{}/run.json".format(later))
+
+    def test_outputs_of_an_experiment_that_the_worktree_does_not_have_are_not_linked(self):
+        os.makedirs(os.path.join(self.root, "outputs", "2026-01-02-other", "2026-01-02T000000Z-full"))
+        self.assertEqual(self.record_results().returncode, 0)
+        self.assertEqual(os.listdir(os.path.join(self.root, "experiments")), ["2026-01-01-toy"])
 
     def test_a_failing_command_is_recorded_as_failed(self):
         result = self.record_results(exit_code=3)

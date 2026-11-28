@@ -1,4 +1,5 @@
-experiments/*/runs/*/outputs/
+experiments/*/runs/*/outputs
+/outputs/
 experiments/*/report/build/
 .worktrees/
 slurm-*.out

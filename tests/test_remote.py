@@ -23,10 +23,9 @@ IDENTITY = {
     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.org",
     "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.org",
 }
-IGNORED = ".worktrees/\nexperiments/*/runs/*/outputs/\nexperiments/*/report/build/\n"
+IGNORED = ".worktrees/\n/outputs/\nexperiments/*/runs/*/outputs\nexperiments/*/report/build/\n"
 WRITE_RESULTS = (
     "import os, sys\n"
-    "os.makedirs(os.path.join(sys.argv[1], 'outputs'))\n"
     "open(os.path.join(sys.argv[1], 'summary.json'), 'w').write('{}\\n')\n"
     "open(os.path.join(sys.argv[1], 'outputs', 'table.csv'), 'w').write('a,b\\n1,2\\n')\n"
 )
@@ -273,8 +272,14 @@ class RemoteTest(unittest.TestCase):
         result = self.record("three")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.checkouts(), sorted([first, second]))
-        self.assertEqual(len(os.listdir(self.runs_on_the_machine(first))), 2)
-        self.assertEqual(len(os.listdir(self.runs_on_the_machine(second))), 1)
+        earlier = sorted(os.listdir(self.runs_on_the_machine(first)))
+        self.assertEqual(len(earlier), 2)
+        records = [run for run in os.listdir(self.runs_on_the_machine(second)) if run not in earlier]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.machine, "outputs", self.name))), sorted(earlier + records))
+        for run in earlier:
+            table = os.path.join(self.runs_on_the_machine(second), run, "outputs", "table.csv")
+            self.assertEqual(read(table), "a,b\n1,2\n")
 
     def test_a_detached_run_goes_on_and_its_output_is_kept(self):
         self.add_the_machine()
@@ -305,6 +310,8 @@ class RemoteTest(unittest.TestCase):
         there = os.path.join(self.runs_on_the_machine(commit), run)
         self.assertEqual(read(os.path.join(here, "run.json")), read(os.path.join(there, "run.json")))
         self.assertEqual(read(os.path.join(there, "outputs", "table.csv")), "a,b\n1,2\n")
+        self.assertEqual(os.listdir(os.path.join(self.machine, "outputs", self.name, run)), ["table.csv"])
+        self.assertFalse(os.path.exists(os.path.join(self.project, "outputs")))
         listed = self.run_in(self.experiment, [sys.executable, "../../tools/list_runs.py"])
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.commit("Add the run", folder=self.worktree)

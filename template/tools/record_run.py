@@ -12,6 +12,14 @@ start while the repository has uncommitted changes outside run folders, while
 PLAN.md does not pass check_experiment.py, and while the status in README.md is
 not active, the status that records the user's approval of the plan.
 
+The folder {run_dir}/outputs exists when the command starts. It is a link to
+outputs/<experiment>/<run>/ in a folder that all the worktrees of this clone
+share: the project folder, or on another machine the folder that remote.py set
+up. The outputs of the earlier runs that this machine holds are linked into the
+worktree in the same way, so a command reads them under
+experiments/<experiment>/runs/<run>/outputs/. A run that writes nothing to its
+outputs keeps neither the folder nor the link.
+
 When the command starts with a Python interpreter, the record gets the version
 of that interpreter. For another command, give the version with --python.
 
@@ -22,6 +30,7 @@ for changes itself: remote.py did that before the command started.
 """
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -43,6 +52,7 @@ INSIDE_A_RUN_FOLDER = re.compile(r"experiments/[^/]+/runs/")
 STATUS = re.compile(r"^\*\*Status:\*\* `(\w+)`", flags=re.MULTILINE)
 COMMIT = re.compile(r"[0-9a-f]{40}$|[0-9a-f]{64}$")
 PYTHON = re.compile(r"python[0-9.]*$")
+FOLDERS_OF_WORKTREES = (".worktrees", "checkouts")
 
 
 class Refusal(Exception):
@@ -159,14 +169,53 @@ def describe_inputs(root, declarations):
     return inputs
 
 
+def find_shared_outputs(root):
+    """The folder that holds the outputs of every run. The worktrees of a clone share it, and it outlives them."""
+    above = os.path.dirname(root)
+    is_worktree = os.path.isfile(os.path.join(root, ".git")) and os.path.basename(above) in FOLDERS_OF_WORKTREES
+    return os.path.join(os.path.dirname(above) if is_worktree else root, "outputs")
+
+
+def link_outputs(root, shared, experiment, run):
+    """Make runs/<run>/outputs in this worktree a link to the outputs of that run in the shared folder."""
+    link = os.path.join(root, "experiments", experiment, "runs", run, "outputs")
+    if not os.path.lexists(link):
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        try:
+            os.symlink(os.path.relpath(os.path.join(shared, experiment, run), os.path.dirname(link)), link)
+        except FileExistsError:
+            pass
+
+
+def link_earlier_outputs(root, shared):
+    """Link the outputs of every run that has some, for the experiments that this worktree has."""
+    for kept in glob.glob(os.path.join(glob.escape(shared), "*", "*")):
+        experiment, run = kept.split(os.sep)[-2:]
+        if os.path.isdir(kept) and os.path.isdir(os.path.join(root, "experiments", experiment)):
+            link_outputs(root, shared, experiment, run)
+
+
+def drop_empty_outputs(run_folder, kept):
+    """Remove the outputs folder of a run that wrote nothing there, and the link to it."""
+    try:
+        os.rmdir(kept)
+    except OSError:
+        return
+    link = os.path.join(run_folder, "outputs")
+    if os.path.islink(link):
+        os.unlink(link)
+
+
 def describe_outputs(run_folder):
     outputs = {}
-    for folder, subfolders, names in os.walk(run_folder):
-        for name in names:
-            path = os.path.join(folder, name)
-            inside = os.path.relpath(path, run_folder).replace(os.sep, "/")
-            if inside != "run.json" and os.path.isfile(path):
-                outputs[inside] = describe_file(path)
+    link = os.path.join(run_folder, "outputs")
+    for top in [run_folder] + ([link] if os.path.islink(link) else []):
+        for folder, subfolders, names in os.walk(top):
+            for name in names:
+                path = os.path.join(folder, name)
+                inside = os.path.relpath(path, run_folder).replace(os.sep, "/")
+                if inside != "run.json" and os.path.isfile(path):
+                    outputs[inside] = describe_file(path)
     return dict(sorted(outputs.items()))
 
 
@@ -228,15 +277,20 @@ def record_run(options, command):
         if uncommitted:
             listing = "\n".join("  " + path for path in uncommitted)
             raise Refusal("Commit these files before starting a run:\n" + listing)
+    shared = find_shared_outputs(root)
+    link_earlier_outputs(root, shared)
     inputs = describe_inputs(root, options.input)
 
     started = datetime.now(timezone.utc)
     run_id = started.strftime("%Y-%m-%dT%H%M%SZ") + "-" + options.label
     run_folder = "runs/" + run_id
+    kept = os.path.join(shared, parts[1], run_id)
     try:
         os.makedirs(run_folder)
+        os.makedirs(kept)
     except FileExistsError:
         raise Refusal("The run folder already exists: " + run_folder)
+    link_outputs(root, shared, parts[1], run_id)
 
     command = [argument.replace(PLACEHOLDER, run_folder) for argument in command]
     record = {
@@ -264,6 +318,7 @@ def record_run(options, command):
     exit_code, status = run_command(command)
     elapsed = round(time.monotonic() - clock, 2)
 
+    drop_empty_outputs(run_folder, kept)
     record.update(
         status=status,
         ended_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
