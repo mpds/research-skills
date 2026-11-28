@@ -4,3 +4,4 @@ experiments/*/report/build/
 .worktrees/
 slurm-*.out
 __pycache__/
+/literature/sources/
