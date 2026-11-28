@@ -34,7 +34,7 @@ approves the plan, set the status to `active`. Runs are refused until then.
 When the user agrees that an experiment is over, set the status in its
 `README.md` to `finished` or `abandoned`, commit, and run
 `python3 tools/finish_experiment.py <name>` from the project folder. It merges
-the branch, keeps the `outputs/` folders of the runs and removes the worktree.
+the branch and removes the worktree.
 
 ## Runs
 
@@ -48,8 +48,13 @@ folder, for example `python3 train.py --out {run_dir}`. The script replaces it
 with a new folder `runs/<UTC timestamp>-<label>/`, writes `run.json` there, and
 refuses to start while anything is uncommitted.
 
-- Write large files to `{run_dir}/outputs/`, which git ignores, and small
-  result files beside it.
+- Write large files to `{run_dir}/outputs/`, which exists when the command
+  starts, and small result files beside it. Git ignores `outputs/`. It is a
+  link to `outputs/<experiment>/<run>/` in the project folder, so the files
+  outlive the worktree.
+- A command reads a large file of an earlier run under `runs/<run>/outputs/`,
+  or under `../<experiment>/runs/<run>/outputs/` for another experiment. Name
+  each file that the command reads with `--input <name>=<path>`.
 - A number quoted in `README.md` comes from a result file in a run folder, and
   the text names that file.
 - After a run, update the table of runs in `README.md` with
@@ -94,5 +99,6 @@ inside the experiment folder:
   with `python3 ../../tools/mark_dead.py <run>`.
 - `python3 ../../tools/remote.py fetch <machine>` brings the run folders back
   at any other time. After either, update the table of runs and commit. The
-  `outputs/` folders stay on the machine.
+  `outputs/` folders stay on the machine, so a run that reads one of them runs
+  there too.
 - Do not edit anything on the machine. Change it here, commit and run again.
