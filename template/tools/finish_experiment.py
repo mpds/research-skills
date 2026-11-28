@@ -7,16 +7,17 @@ Call it from the project folder:
 
 <name> is the name of the experiment's folder, which is also the name of its
 branch and of its worktree in .worktrees/. The script merges the branch into
-the branch the project folder is on, always with a merge commit. It then moves
-the outputs/ folder of each run from the worktree into the project folder,
-removes the worktree and deletes the branch. Everything else that git ignores
-in the worktree is deleted with it.
+the branch the project folder is on, always with a merge commit. It then
+removes the worktree and deletes the branch. The outputs of the runs are not in
+the worktree, so they stay where they are, in outputs/<name>/ of the project
+folder. Everything that git ignores in the worktree is deleted with it.
 
 It refuses while the worktree has uncommitted files, while the status in the
 experiment's README.md is neither finished nor abandoned, while a run is
 recorded as running, when the history of the branch has lost the commit that a
-run names, and while the experiment does not pass check_experiment.py. It does
-not resolve conflicts: when the merge fails, it undoes the merge and says so.
+run names, while a run keeps an outputs folder of its own inside the worktree,
+and while the experiment does not pass check_experiment.py. It does not resolve
+conflicts: when the merge fails, it undoes the merge and says so.
 """
 
 import argparse
@@ -24,7 +25,6 @@ import glob
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 
@@ -93,13 +93,14 @@ def has_commit(worktree, record):
     return git(worktree, "merge-base", "--is-ancestor", commit, "HEAD")[0]
 
 
-def output_folders(worktree):
+def outputs_inside(worktree):
+    """The outputs folders that are not links to the shared folder, so removing the worktree would delete them."""
     pattern = os.path.join(worktree, "experiments", "*", "runs", "*", "outputs")
-    return [os.path.relpath(path, worktree) for path in sorted(glob.glob(pattern)) if os.path.isdir(path)]
+    return [os.path.relpath(path, worktree) for path in sorted(glob.glob(pattern)) if not os.path.islink(path)]
 
 
 def check(project, worktree, name):
-    """Refuse unless the experiment can be finished. Return its status and its output folders."""
+    """Refuse unless the experiment can be finished. Return its status."""
     if not os.path.isdir(worktree):
         raise Refusal("There is no worktree for the experiment {}.".format(name))
     here = os.path.realpath(os.getcwd()) + os.sep
@@ -124,20 +125,23 @@ def check(project, worktree, name):
     if lost:
         message = "The history of the branch no longer has the commits that these runs name, as after a rebase: "
         raise Refusal(message + ", ".join(lost))
-    outputs = output_folders(worktree)
-    taken = [path for path in outputs if os.path.exists(os.path.join(project, path))]
-    if taken:
-        raise Refusal("The project folder already has these folders:\n" + "\n".join("  " + path for path in taken))
+    inside = outputs_inside(worktree)
+    if inside:
+        message = (
+            "These folders are inside the worktree and would be deleted with it. Move each one to "
+            "outputs/<experiment>/<run>/ in the project folder first:\n"
+        )
+        raise Refusal(message + "\n".join("  " + path for path in inside))
     problems = form_problems(os.path.join(worktree, "experiments", name))
     if problems:
         raise Refusal("The experiment cannot be finished as it is.\n" + problems)
-    return status, outputs
+    return status
 
 
 def finish_experiment(name):
     project = find_project_folder()
     worktree = os.path.join(project, WORKTREES, name)
-    status, outputs = check(project, worktree, name)
+    status = check(project, worktree, name)
     on_a_branch, target = git(project, "symbolic-ref", "--quiet", "--short", "HEAD")
     if not on_a_branch:
         raise Refusal("The project folder is not on a branch.")
@@ -150,8 +154,6 @@ def finish_experiment(name):
             "If {0} and the experiment changed the same files, merge {0} into the branch inside the "
             "worktree, commit, and call this again.".format(target, message)
         )
-    for path in outputs:
-        shutil.move(os.path.join(worktree, path), os.path.join(project, path))
     removed, message = git(project, "worktree", "remove", worktree)
     if not removed:
         raise Refusal("The merge is done, but git could not remove the worktree:\n" + message)

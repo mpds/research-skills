@@ -16,10 +16,9 @@ IDENTITY = {
     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.org",
     "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.org",
 }
-IGNORED = ".worktrees/\nexperiments/*/runs/*/outputs/\nexperiments/*/report/build/\n"
+IGNORED = ".worktrees/\n/outputs/\nexperiments/*/runs/*/outputs\nexperiments/*/report/build/\n"
 WRITE_RESULTS = (
     "import os, sys\n"
-    "os.makedirs(os.path.join(sys.argv[1], 'outputs'))\n"
     "open(os.path.join(sys.argv[1], 'summary.json'), 'w').write('{}\\n')\n"
     "open(os.path.join(sys.argv[1], 'outputs', 'table.csv'), 'w').write('a,b\\n1,2\\n')\n"
 )
@@ -135,7 +134,7 @@ class FinishExperimentTest(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD^1"), head)
         self.git("merge-base", "--is-ancestor", commit_of_the_run, "HEAD")
         merged = os.path.join(self.project, "experiments", self.name)
-        with open(os.path.join(merged, "runs", run, "outputs", "table.csv")) as handle:
+        with open(os.path.join(self.project, "outputs", self.name, run, "table.csv")) as handle:
             self.assertEqual(handle.read(), "a,b\n1,2\n")
         self.assertTrue(os.path.isfile(os.path.join(merged, "runs", run, "summary.json")))
         self.assertFalse(os.path.exists(os.path.join(merged, "report")))
@@ -208,13 +207,15 @@ class FinishExperimentTest(unittest.TestCase):
         self.assert_refused(self.finish(), "as after a rebase: " + run)
         self.assert_nothing_changed(head)
 
-    def test_it_refuses_to_replace_outputs_that_the_project_folder_already_has(self):
+    def test_it_refuses_while_a_run_keeps_its_outputs_inside_the_worktree(self):
         head = self.git("rev-parse", "HEAD")
         run, _ = self.record_a_run()
         self.set_status("finished")
         inside = os.path.join("experiments", self.name, "runs", run, "outputs")
-        write(os.path.join(self.project, inside, "older.csv"), "x\n")
-        self.assert_refused(self.finish(), "already has these folders")
+        os.unlink(os.path.join(self.worktree, inside))
+        write(os.path.join(self.worktree, inside, "table.csv"), "a,b\n1,2\n")
+        self.assert_refused(self.finish(), "would be deleted with it")
+        self.assertIn(inside, self.finish().stderr)
         self.assert_nothing_changed(head)
 
     def test_it_refuses_an_experiment_that_does_not_pass_the_check(self):
