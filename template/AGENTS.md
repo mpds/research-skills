@@ -102,3 +102,26 @@ inside the experiment folder:
   `outputs/` folders stay on the machine, so a run that reads one of them runs
   there too.
 - Do not edit anything on the machine. Change it here, commit and run again.
+
+## Literature
+
+What the project knows about a paper is a note,
+`literature/notes/<year>-<first author>-<slug>.md`, written with the `ingest`
+skill from a reading of the whole paper. The papers themselves are in
+`literature/sources/`, which git ignores.
+
+- `python3 tools/list_notes.py` prints one line for each note. Start from that
+  list when a task touches the literature, and read the notes that bear on it.
+- Literature is kept in the project folder. Read and write it there, also while
+  you work in the worktree of an experiment.
+
+## Directions
+
+A direction is a line of research that several experiments and papers belong
+to. Each has one file, `directions/<slug>.md`, which says where the direction
+stands, under the headings of `tools/directions-template/DIRECTION.md`.
+
+- Write or update a direction file when the user asks for it.
+- It holds the current state. Rewrite the text under a heading when the state
+  changes, and do not append history to it.
+- Every claim in it names the note or the experiment that it rests on.

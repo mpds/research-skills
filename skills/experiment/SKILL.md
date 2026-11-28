@@ -16,7 +16,9 @@ find out, and continue from the answer.
 
 1. Look through `experiments/` for the experiments that the idea builds on or
    resembles, and read their `README.md`, and their `PLAN.md` where you need
-   the detail.
+   the detail. Run `python3 tools/list_notes.py` and read the literature notes
+   that bear on the idea, and the file in `directions/` that the idea belongs
+   to, if there is one.
 2. Send the user one message with every question you need answered before you
    can write the plan (see Questions).
 3. When they have answered, create the experiment with
