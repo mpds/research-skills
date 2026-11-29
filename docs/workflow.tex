@@ -1,0 +1,128 @@
+% The workflow diagram of the README. To rebuild workflow.svg:
+%   latexmk -pdf workflow.tex && pdftocairo -svg workflow.pdf workflow.svg
+\documentclass[tikz,border=0pt]{standalone}
+
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usetikzlibrary{arrows.meta,backgrounds,calc,fit,positioning}
+
+% The colours of the report template.
+\definecolor{seriesblue}{HTML}{4477AA}
+\definecolor{seriesred}{HTML}{EE6677}
+\definecolor{seriescyan}{HTML}{66CCEE}
+\definecolor{seriesyellow}{HTML}{CCBB44}
+\definecolor{seriesgrey}{HTML}{BBBBBB}
+
+\pgfdeclarelayer{page}
+\pgfsetlayers{page,background,main}
+
+\newcommand{\file}[1]{\texttt{#1}}
+\newcommand{\step}[1]{\textbf{#1}\\[1pt]}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\small,
+  you/.style={draw=seriesyellow!70!black, fill=seriesyellow!25, rounded corners=3pt,
+    text width=2.6cm, align=center, inner sep=4pt, minimum height=0.8cm},
+  gate/.style={you, draw=seriesred, fill=seriesred!16, line width=1.3pt},
+  agent/.style={draw=seriesblue, fill=seriesblue!9, rounded corners=3pt,
+    text width=5.0cm, align=flush left, inner sep=5pt, minimum height=0.8cm},
+  kept/.style={draw=seriesgrey!80!black, fill=seriesgrey!20,
+    text width=3.5cm, align=flush left, inner sep=5pt, font=\footnotesize, minimum height=0.8cm},
+  machine/.style={draw=seriescyan!70!black, fill=seriescyan!22, rounded corners=2pt,
+    text width=1.43cm, align=center, inner sep=2pt, font=\footnotesize, minimum height=0.9cm},
+  skill/.style={fill=seriesblue, text=white, font=\scriptsize\ttfamily, inner sep=2.5pt,
+    rounded corners=1.5pt, anchor=east},
+  aside/.style={font=\footnotesize\itshape, text=black!65},
+  head/.style={font=\normalsize\bfseries},
+  asks/.style={-{Stealth[length=5pt]}, line width=0.8pt, draw=black!75},
+  writes/.style={-{Stealth[length=4pt]}, line width=0.6pt, draw=black!55},
+  back/.style={-{Stealth[length=5pt]}, line width=0.8pt, draw=black!75, rounded corners=5pt},
+  node distance=5mm and 6mm,
+]
+
+% Literature, at any time.
+\node[agent] (read) {\step{Literature}reads the whole paper, writes a note};
+\node[you, left=of read] (paper) {give a paper};
+\node[kept, right=of read] (notes) {\file{literature/notes/}};
+
+% One experiment.
+\node[agent, below=17mm of read] (plan) {\step{Plan}asks its questions, writes the plan};
+\node[you, left=of plan] (idea) {describe an idea};
+\node[kept, right=of plan] (planfile) {\file{PLAN.md}};
+
+\node[gate, below=of idea] (approve) {\textbf{approve the plan}};
+\node[aside, anchor=west] (norun) at (approve -| plan.west) {no run starts before this};
+
+\node[text width=5.0cm, align=flush left, inner sep=0pt, below=of plan, yshift=-18mm] (runstext)
+  {\step{Runs}records every run, wherever it goes};
+\node[machine, below=4pt of runstext.south west, anchor=north west] (here) {this\\computer};
+\node[machine, right=4pt of here] (workstation) {workstation\\(SSH)};
+\node[machine, right=4pt of workstation] (cluster) {Slurm\\cluster};
+\begin{scope}[on background layer]
+  \node[draw=seriesblue, fill=seriesblue!9, rounded corners=3pt, inner sep=5pt,
+    fit=(runstext)(here)(cluster)] (runs) {};
+\end{scope}
+\node[you, left=of runs] (ask) {ask for runs};
+\node[kept, right=of runs] (record) {\file{run.json}: commit, command, input files\\[2pt]
+  \file{outputs/}: large files};
+
+\node[you, below=of ask, yshift=-5mm] (judge) {judge the results};
+
+\node[you, below=of judge] (askreport) {ask for the report};
+\node[agent, right=of askreport] (report) {\step{Report}figures and a PDF, from a fixed template};
+\node[kept, right=of report] (pdf) {\file{report.pdf}};
+
+\node[agent, below=of report] (finish) {\step{Finish}merges it into the project};
+\node[you, left=of finish] (over) {agree it is over};
+
+% The skills that are called by name.
+\node[skill] at ($(read.north east)+(-4pt,0)$) {ingest};
+\node[skill] at ($(plan.north east)+(-4pt,0)$) {experiment};
+\node[skill] at ($(report.north east)+(-4pt,0)$) {report};
+
+% Column heads.
+\node[head, above=7mm of paper] (you) {You};
+\node[head] at (read |- you) {The agent};
+\node[head] at (notes |- you) {Kept in the project};
+\node[aside, above=1pt of paper] {at any time};
+
+% The frame of one experiment.
+\begin{scope}[on background layer]
+  \node[draw=black!45, dashed, rounded corners=6pt, inner xsep=8pt, inner ysep=8pt,
+    fit={(planfile)(over)(finish)(pdf)($(idea.north west)+(-7mm,6mm)$)}] (experiment) {};
+\end{scope}
+\node[aside, anchor=north west] at ($(experiment.north west)+(5pt,-3pt)$)
+  {one experiment, on a git branch of its own};
+
+% You ask, the agent writes.
+\foreach \from/\to in {paper/read, idea/plan, ask/runs, askreport/report, over/finish} {
+  \draw[asks] (\from) -- (\to);
+}
+\foreach \from/\to in {read/notes, plan/planfile, runs/record, report/pdf} {
+  \draw[writes] (\from) -- (\to);
+}
+
+% The order of the steps.
+\foreach \from/\to in {idea/approve, approve/ask, ask/judge, judge/askreport, askreport/over} {
+  \draw[asks] (\from) -- (\to);
+}
+\draw[writes, dashed] (read) -- node[right, aside] {read when planning} (plan);
+
+% Going back.
+\draw[back] (judge.west) -- ++(-4mm,0) |- (ask.west);
+\node[aside, rotate=90, anchor=south] at ($(ask.west)!0.5!(judge.west)+(-4.5mm,0)$) {more runs};
+\draw[back] (over.west) -- ++(-12mm,0) |- (idea.west);
+\node[aside, rotate=90, anchor=south] at ($(idea.west)!0.5!(over.west)+(-12.5mm,0)$) {the next experiment};
+
+% Key.
+\node[skill, anchor=west] (key) at ($(experiment.south west)+(0,-5mm)$) {name};
+\node[anchor=west, font=\footnotesize] at (key.east) {a skill that you call by name};
+
+% A white page, so that the picture also reads on a dark background.
+\begin{pgfonlayer}{page}
+  \fill[white] ($(current bounding box.south west)+(-9pt,-9pt)$) rectangle ($(current bounding box.north east)+(9pt,9pt)$);
+\end{pgfonlayer}
+
+\end{tikzpicture}
+\end{document}
