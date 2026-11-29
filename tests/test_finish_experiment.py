@@ -218,6 +218,37 @@ class FinishExperimentTest(unittest.TestCase):
         self.assertIn(inside, self.finish().stderr)
         self.assert_nothing_changed(head)
 
+    def test_it_refuses_while_the_worktree_holds_an_ignored_file_that_may_be_worth_keeping(self):
+        write(os.path.join(self.worktree, ".gitignore"), IGNORED + "*.ckpt\n")
+        self.commit("Ignore the checkpoints", folder=self.worktree)
+        head = self.git("rev-parse", "HEAD")
+        self.record_a_run()
+        self.set_status("finished")
+        write(os.path.join(self.experiment, "model.ckpt"), "weights\n")
+        result = self.finish()
+        self.assert_refused(result, "Git ignores these files in the worktree, and they would be deleted with it.")
+        self.assertEqual(result.stderr.strip().splitlines()[-1].strip(), "experiments/{}/model.ckpt".format(self.name))
+        self.assert_nothing_changed(head)
+        os.remove(os.path.join(self.experiment, "model.ckpt"))
+        self.assert_finished(self.finish(), "Finish experiment " + self.name)
+
+    def test_it_lists_at_most_twenty_ignored_files(self):
+        write(os.path.join(self.worktree, ".gitignore"), IGNORED + "*.ckpt\n")
+        self.commit("Ignore the checkpoints", folder=self.worktree)
+        self.set_status("abandoned")
+        for number in range(23):
+            write(os.path.join(self.experiment, "step-{:02d}.ckpt".format(number)), "weights\n")
+        lines = self.finish().stderr.strip().splitlines()
+        self.assertEqual(len(lines), 22)
+        self.assertEqual(lines[-1].strip(), "and 3 more")
+
+    def test_the_leftovers_that_the_conventions_ignore_are_deleted_with_the_worktree(self):
+        self.record_a_run()
+        self.set_status("finished")
+        write(os.path.join(self.experiment, "report", "build", "report.log"), "built\n")
+        self.assertEqual(self.git("status", "--porcelain", folder=self.worktree), "")
+        self.assert_finished(self.finish(), "Finish experiment " + self.name)
+
     def test_it_refuses_an_experiment_that_does_not_pass_the_check(self):
         head = self.git("rev-parse", "HEAD")
         write(os.path.join(self.experiment, "PLAN.md"), template("PLAN.md"))

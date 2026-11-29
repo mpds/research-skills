@@ -5,3 +5,4 @@ experiments/*/report/build/
 slurm-*.out
 __pycache__/
 /literature/sources/
+.DS_Store

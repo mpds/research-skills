@@ -14,9 +14,10 @@ find out, and continue from the answer.
 
 ## Steps
 
-1. Look through `experiments/` for the experiments that the idea builds on or
-   resembles, and read their `README.md`, and their `PLAN.md` where you need
-   the detail. Run
+1. Look for the experiments that the idea builds on or resembles: the ones
+   that are over, in `experiments/`, and the ones that are still active, each
+   in its worktree at `.worktrees/<name>/experiments/<name>/`. Read their
+   `README.md`, and their `PLAN.md` where you need the detail. Run
    `python3 .agents/skills/research-setup/tools/list_notes.py` and read the
    literature notes that bear on the idea, and the file in `directions/` that
    the idea belongs to, if there is one.

@@ -10,14 +10,17 @@ branch and of its worktree in .worktrees/. The script merges the branch into
 the branch the project folder is on, always with a merge commit. It then
 removes the worktree and deletes the branch. The outputs of the runs are not in
 the worktree, so they stay where they are, in outputs/<name>/ of the project
-folder. Everything that git ignores in the worktree is deleted with it.
+folder. The leftovers that the lines of assets/gitignore make git ignore, such
+as a build folder, are deleted with the worktree.
 
 It refuses while the worktree has uncommitted files, while the status in the
 experiment's README.md is neither finished nor abandoned, while a run is
 recorded as running, when the history of the branch has lost the commit that a
 run names, while a run keeps an outputs folder of its own inside the worktree,
-and while the experiment does not pass check_experiment.py. It does not resolve
-conflicts: when the merge fails, it undoes the merge and says so.
+while the worktree holds a file that git ignores for another reason, which may
+be worth keeping, and while the experiment does not pass check_experiment.py.
+It does not resolve conflicts: when the merge fails, it undoes the merge and
+says so.
 """
 
 import argparse
@@ -31,6 +34,8 @@ import sys
 STATUS = re.compile(r"^\*\*Status:\*\* `(\w+)`", flags=re.MULTILINE)
 VERBS = {"finished": "Finish", "abandoned": "Abandon"}
 WORKTREES = ".worktrees"
+LEFTOVERS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "gitignore")
+SHOWN = 20
 
 
 class Refusal(Exception):
@@ -99,6 +104,21 @@ def outputs_inside(worktree):
     return [os.path.relpath(path, worktree) for path in sorted(glob.glob(pattern)) if not os.path.islink(path)]
 
 
+def ignored_to_keep(worktree):
+    """The files that git ignores in the worktree for a reason that the lines of assets/gitignore do not give."""
+    with open(LEFTOVERS, encoding="utf-8") as handle:
+        leftovers = set(line.strip() for line in handle if line.strip())
+    options = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "universal_newlines": True}
+    listing = ("git", "-C", worktree, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+    listed = subprocess.run(listing, **options)
+    paths = [path for path in listed.stdout.split("\0") if path]
+    if not paths:
+        return []
+    asked = ("git", "-C", worktree, "check-ignore", "-z", "--verbose", "--non-matching", "--stdin")
+    fields = subprocess.run(asked, input="\0".join(paths) + "\0", **options).stdout.split("\0")
+    return sorted(path for pattern, path in zip(fields[2::4], fields[3::4]) if pattern.strip() not in leftovers)
+
+
 def check(project, worktree, name):
     """Refuse unless the experiment can be finished. Return its status."""
     if not os.path.isdir(worktree):
@@ -132,6 +152,14 @@ def check(project, worktree, name):
             "outputs/<experiment>/<run>/ in the project folder first:\n"
         )
         raise Refusal(message + "\n".join("  " + path for path in inside))
+    kept = ignored_to_keep(worktree)
+    if kept:
+        message = (
+            "Git ignores these files in the worktree, and they would be deleted with it. Move the ones to keep "
+            "to outputs/<experiment>/<run>/ in the project folder, delete the others, and call this again:\n"
+        )
+        more = ["  and {} more".format(len(kept) - SHOWN)] if len(kept) > SHOWN else []
+        raise Refusal(message + "\n".join(["  " + path for path in kept[:SHOWN]] + more))
     problems = form_problems(os.path.join(worktree, "experiments", name))
     if problems:
         raise Refusal("The experiment cannot be finished as it is.\n" + problems)

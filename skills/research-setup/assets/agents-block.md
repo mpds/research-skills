@@ -28,13 +28,13 @@ Do not add other Markdown files at the top level of an experiment.
 A change to how the question is answered is an amendment. A different question,
 including a follow-up, is a new experiment.
 
-Create an experiment with
-`python3 .agents/skills/research-setup/tools/new_experiment.py <slug>`. It
-makes a branch and a worktree, `.worktrees/<YYYY-MM-DD>-<slug>/`, which holds
-the new experiment folder. Do the work of the experiment inside that worktree.
-Write `PLAN.md` and `README.md` under the headings they come with. When the
-user approves the plan, set the status to `active`. Runs are refused until
-then.
+Plan a new experiment with the `experiment` skill. It creates the experiment
+with `python3 .agents/skills/research-setup/tools/new_experiment.py <slug>`,
+which makes a branch and a worktree, `.worktrees/<YYYY-MM-DD>-<slug>/`, with
+the new experiment folder in it. The project folder is the folder that holds
+`.worktrees/`. Do the work of the experiment inside the worktree. Write
+`PLAN.md` and `README.md` under the headings they come with. When the user
+approves the plan, set the status to `active`. Runs are refused until then.
 
 When the user agrees that an experiment is over, set the status in its
 `README.md` to `finished` or `abandoned`, commit, and run
@@ -105,9 +105,8 @@ inside the experiment folder:
   with `python3 ../../.agents/skills/research-setup/tools/mark_dead.py <run>`.
 - `python3 ../../.agents/skills/research-setup/tools/remote.py fetch <machine>`
   brings the run folders back at any other time. After either, update the table
-  of runs and commit. The
-  `outputs/` folders stay on the machine, so a run that reads one of them runs
-  there too.
+  of runs and commit. The `outputs/` folders stay on the machine, so a run that
+  reads one of them runs there too.
 - Do not edit anything on the machine. Change it here, commit and run again.
 
 ## Literature
