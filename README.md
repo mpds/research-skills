@@ -6,7 +6,9 @@ researchers who let an agent write code, run experiments and read papers with
 them, and who want to stay in the loop while it does: you choose the questions,
 you approve the plans, and you judge the results.
 
-![The workflow. You describe an idea, approve the plan, ask for runs, judge the results, ask for the report and agree that the experiment is over. The agent writes the plan, records every run on this computer, on a workstation or on a Slurm cluster, writes the report as a PDF and merges the experiment. The plan, the run records and the report are kept in the project.](docs/workflow.svg)
+<p align="center">
+  <img src="docs/workflow.svg" width="780" alt="The workflow. You describe an idea, approve the plan, ask for runs, judge the results, ask for the report and agree that the experiment is over. The agent writes the plan, records every run on this computer, on a workstation or on a Slurm cluster, writes the report as a PDF and merges the experiment. The plan, the run records and the report are kept in the project.">
+</p>
 
 ## The problem it addresses
 
