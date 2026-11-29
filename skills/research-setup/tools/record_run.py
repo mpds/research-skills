@@ -3,7 +3,7 @@
 
 Call it from inside an experiment folder:
 
-    python3 ../../tools/record_run.py --label full --purpose "Answer the question." -- \\
+    python3 ../../.agents/skills/research-setup/tools/record_run.py --label full --purpose "Answer the question." -- \\
         python3 estimate.py --seed 1 --run-dir {run_dir}
 
 It creates runs/<UTC timestamp>-<label>/, replaces {run_dir} in the command

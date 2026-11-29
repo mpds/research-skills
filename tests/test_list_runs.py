@@ -1,4 +1,4 @@
-"""Tests for template/tools/list_runs.py. Standard library only, so they also run on Python 3.6."""
+"""Tests for skills/research-setup/tools/list_runs.py. Standard library only, so they also run on Python 3.6."""
 
 import ast
 import json
@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools", "list_runs.py")
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "research-setup", "tools", "list_runs.py")
 
 README = (
     "# Toy\n\n## Runs\n\n<!-- runs:start -->\nold table\n<!-- runs:end -->\n\n"

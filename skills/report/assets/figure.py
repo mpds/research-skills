@@ -24,7 +24,7 @@ with open(figures / f"{name}.csv", "w", newline="") as handle:
     writer.writerow(header)
     writer.writerows(rows)
 
-plt.style.use(["science", "ieee", str(experiment.parents[1] / "tools" / "figure.mplstyle")])
+plt.style.use(["science", "ieee", str(experiment.parents[1] / ".agents" / "skills" / "report" / "assets" / "figure.mplstyle")])
 figure, axes = plt.subplots()
 
 figure.savefig(figures / f"{name}.pdf", metadata={"CreationDate": None})

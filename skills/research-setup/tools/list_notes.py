@@ -3,7 +3,7 @@
 
 Call it from anywhere in the project, by the path of this file:
 
-    python3 tools/list_notes.py
+    python3 .agents/skills/research-setup/tools/list_notes.py
 
 It prints the name of each note in literature/notes/ and the first sentence of
 its Takeaway section. The list is made from the notes each time, so there is no
@@ -11,7 +11,7 @@ index file to keep current.
 
 It also checks the form of each note: a name that reads
 <year>-<first author>-<slug>.md, a title line, the headings of
-tools/literature-template/NOTE.md in the same order, and no empty section. It
+.agents/skills/research-setup/tools/literature-template/NOTE.md in the same order, and no empty section. It
 lists every problem it finds, and the exit code is then 1.
 """
 
@@ -21,7 +21,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, "literature-template", "NOTE.md")
-NOTES = os.path.join(os.path.dirname(HERE), "literature", "notes")
+PROJECT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
+NOTES = os.path.join(PROJECT, "literature", "notes")
 NAME = re.compile(r"[0-9]{4}(-[a-z0-9]+){2,}\.md$")
 HEADING = re.compile(r"^## +(.+?)\s*$", flags=re.MULTILINE)
 COMMENT = re.compile(r"<!--.*?-->", flags=re.DOTALL)

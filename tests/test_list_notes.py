@@ -1,4 +1,4 @@
-"""Tests for template/tools/list_notes.py. Standard library only, so they also run on Python 3.6."""
+"""Tests for skills/research-setup/tools/list_notes.py. Standard library only, so they also run on Python 3.6."""
 
 import ast
 import os
@@ -9,7 +9,8 @@ import sys
 import tempfile
 import unittest
 
-TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools")
+TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "research-setup", "tools")
+PLACE = ".agents/skills/research-setup/tools"
 SCRIPT = os.path.join(TOOLS, "list_notes.py")
 HEADINGS = "Reference; Takeaway; Method; Evidence; Limits; Use in this project; Open questions"
 
@@ -29,7 +30,7 @@ class ListNotesTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.project = os.path.realpath(self.temporary.name)
-        shutil.copytree(TOOLS, os.path.join(self.project, "tools"))
+        shutil.copytree(TOOLS, os.path.join(self.project, PLACE))
         self.notes = os.path.join(self.project, "literature", "notes")
         os.makedirs(self.notes)
 
@@ -42,7 +43,7 @@ class ListNotesTest(unittest.TestCase):
 
     def list_notes(self, cwd=None):
         return subprocess.run(
-            [sys.executable, os.path.join(self.project, "tools", "list_notes.py")],
+            [sys.executable, os.path.join(self.project, PLACE, "list_notes.py")],
             cwd=cwd or self.project,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

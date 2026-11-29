@@ -7,7 +7,7 @@ description: Read a paper in full and write its literature note in a research pr
 
 A note is what the agents of this project know about one paper. It is written
 from a reading of the whole paper, under the headings of
-`tools/literature-template/NOTE.md`.
+`.agents/skills/research-setup/tools/literature-template/NOTE.md`.
 
 The user names the paper when calling the skill: a link, a DOI, an arXiv number
 or a PDF file. Work in the project folder, not in the worktree of an
@@ -15,17 +15,17 @@ experiment, so that the note and the file are there for every experiment.
 
 ## Steps
 
-1. Run `python3 tools/list_notes.py`. If the paper already has a note, say so
-   and stop.
+1. Run `python3 .agents/skills/research-setup/tools/list_notes.py`. If the
+   paper already has a note, say so and stop.
 2. Choose the name of the note, `<year>-<first author>-<slug>`, in lowercase.
    The slug is one to three words that a reader would know the paper by.
 3. Put the paper in `literature/sources/<name>.pdf`, and a supplement beside it
    as `<name>-supplement.pdf`. Git ignores this folder. If you cannot get the
    full text, ask the user for the file. Do not write a note from an abstract.
 4. Have the paper read and the note written (see Reading).
-5. Run `python3 tools/list_notes.py` again and fix what it lists. Check that
-   the line it prints for the note is a whole sentence that says what the paper
-   claims.
+5. Run `python3 .agents/skills/research-setup/tools/list_notes.py` again and
+   fix what it lists. Check that the line it prints for the note is a whole
+   sentence that says what the paper claims.
 6. Commit the note, and tell the user where it is and what its takeaway says.
 
 For several papers, do these steps for each one, with a reader of its own.
@@ -37,7 +37,8 @@ not fill this conversation. Give it the path of the file, the path of the note
 to write, this section, and the project's `README.md`, which says what the work
 here is about. If you cannot start one, read the paper yourself.
 
-The reader copies `tools/literature-template/NOTE.md` to
+The reader copies
+`.agents/skills/research-setup/tools/literature-template/NOTE.md` to
 `literature/notes/<name>.md` and writes each section as its hint says, after
 reading the whole paper:
 

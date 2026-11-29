@@ -3,8 +3,8 @@
 
 Call it from inside an experiment folder:
 
-    python3 ../../tools/list_runs.py
-    python3 ../../tools/list_runs.py --check
+    python3 ../../.agents/skills/research-setup/tools/list_runs.py
+    python3 ../../.agents/skills/research-setup/tools/list_runs.py --check
 
 The table goes between the two marker lines in README.md, and the text around
 them is left alone. With --check nothing is written, and the exit code is 1

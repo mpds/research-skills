@@ -3,11 +3,11 @@
 
 Call it from anywhere inside the project:
 
-    python3 tools/new_experiment.py <slug>
+    python3 .agents/skills/research-setup/tools/new_experiment.py <slug>
 
 The experiment is named <today's date>-<slug>. The script makes a branch with
 that name from the commit the project folder is on, checks it out as a worktree
-in .worktrees/<name>/, copies tools/experiment-template/ there as
+in .worktrees/<name>/, copies .agents/skills/research-setup/tools/experiment-template/ there as
 experiments/<name>/ and commits it. It prints the path of the worktree.
 """
 

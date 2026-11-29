@@ -5,7 +5,7 @@ A run that is killed outright, by a lack of memory, a failed node or a reboot,
 leaves its record at the status running. Call this from inside the experiment
 folder once you know that the run is over:
 
-    python3 ../../tools/mark_dead.py <run>
+    python3 ../../.agents/skills/research-setup/tools/mark_dead.py <run>
 
 The run is the name of its folder in runs/. The status becomes dead, and the
 record gets the time of the mark. The time the run ended stays empty, because

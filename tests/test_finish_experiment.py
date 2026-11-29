@@ -1,4 +1,4 @@
-"""Tests for template/tools/finish_experiment.py. Standard library only, so they also run on Python 3.6."""
+"""Tests for skills/research-setup/tools/finish_experiment.py. Standard library only, so they also run on Python 3.6."""
 
 import ast
 import datetime
@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools")
+TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "research-setup", "tools")
 SCRIPT = os.path.join(TOOLS, "finish_experiment.py")
 IDENTITY = {
     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.org",

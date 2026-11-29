@@ -3,7 +3,7 @@
 
 Call it from the project folder:
 
-    python3 tools/finish_experiment.py <name>
+    python3 .agents/skills/research-setup/tools/finish_experiment.py <name>
 
 <name> is the name of the experiment's folder, which is also the name of its
 branch and of its worktree in .worktrees/. The script merges the branch into

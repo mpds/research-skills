@@ -16,16 +16,18 @@ find out, and continue from the answer.
 
 1. Look through `experiments/` for the experiments that the idea builds on or
    resembles, and read their `README.md`, and their `PLAN.md` where you need
-   the detail. Run `python3 tools/list_notes.py` and read the literature notes
-   that bear on the idea, and the file in `directions/` that the idea belongs
-   to, if there is one.
+   the detail. Run
+   `python3 .agents/skills/research-setup/tools/list_notes.py` and read the
+   literature notes that bear on the idea, and the file in `directions/` that
+   the idea belongs to, if there is one.
 2. Send the user one message with every question you need answered before you
    can write the plan (see Questions).
 3. When they have answered, create the experiment with
-   `python3 tools/new_experiment.py <slug>` and work inside the worktree whose
-   path it prints.
+   `python3 .agents/skills/research-setup/tools/new_experiment.py <slug>` and
+   work inside the worktree whose path it prints.
 4. Write `PLAN.md`, and the title and the question in `README.md`, under the
-   headings they come with. Run `python3 ../../tools/check_experiment.py --plan`
+   headings they come with. Run
+   `python3 ../../.agents/skills/research-setup/tools/check_experiment.py --plan`
    from the experiment folder, fix what it lists, and commit.
 5. Tell the user where `PLAN.md` is, name the choices in it that they have not
    seen yet, and ask whether they approve it. Change the plan and commit again

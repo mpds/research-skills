@@ -1,4 +1,4 @@
-"""Tests for template/tools/remote.py. Standard library only, so they also run on Python 3.6.
+"""Tests for skills/research-setup/tools/remote.py. Standard library only, so they also run on Python 3.6.
 
 The machine is a folder on this one, so no test opens a connection.
 """
@@ -17,7 +17,8 @@ import time
 import unittest
 from unittest import mock
 
-TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template", "tools")
+TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "research-setup", "tools")
+PLACE = ".agents/skills/research-setup/tools"
 SCRIPT = os.path.join(TOOLS, "remote.py")
 IDENTITY = {
     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.org",
@@ -59,14 +60,14 @@ class RemoteTest(unittest.TestCase):
         self.project = os.path.join(top, "my_project")
         self.machine = os.path.join(top, "machine", "my_project")
         write(os.path.join(self.project, ".gitignore"), IGNORED)
-        shutil.copytree(TOOLS, os.path.join(self.project, "tools"), ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(TOOLS, os.path.join(self.project, PLACE), ignore=shutil.ignore_patterns("__pycache__"))
         self.git("init", "-q")
         self.git("config", "commit.gpgsign", "false")
         self.commit("Start")
         self.name = datetime.date.today().isoformat() + "-toy"
         self.worktree = os.path.join(self.project, ".worktrees", self.name)
         self.experiment = os.path.join(self.worktree, "experiments", self.name)
-        created = self.run_in(self.project, [sys.executable, "tools/new_experiment.py", "toy"])
+        created = self.run_in(self.project, [sys.executable, PLACE + "/new_experiment.py", "toy"])
         self.assertEqual(created.returncode, 0, created.stderr)
         write(os.path.join(self.experiment, "PLAN.md"), filled("PLAN.md"))
         write(os.path.join(self.experiment, "README.md"), filled("README.md"))
@@ -97,7 +98,7 @@ class RemoteTest(unittest.TestCase):
 
     def remote(self, *arguments, **options):
         folder = options.get("folder", self.experiment)
-        command = [sys.executable, os.path.join(self.project, "tools", "remote.py")] + list(arguments)
+        command = [sys.executable, os.path.join(self.project, PLACE, "remote.py")] + list(arguments)
         return self.run_in(folder, command, options.get("environment"))
 
     def add_the_machine(self):
@@ -105,7 +106,7 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(added.returncode, 0, added.stderr)
 
     def record(self, label, *options):
-        command = [sys.executable, "../../tools/record_run.py", "--label", label, "--purpose", "Answer."]
+        command = [sys.executable, "../../" + PLACE + "/record_run.py", "--label", label, "--purpose", "Answer."]
         return self.remote("run", "machine", *(list(options) + ["--"] + command + ["--", sys.executable, "results.py", "{run_dir}"]))
 
     def checkouts(self):
@@ -232,7 +233,7 @@ class RemoteTest(unittest.TestCase):
         commit = self.git("rev-parse", "HEAD", folder=self.worktree)
         empty = os.path.join(os.path.dirname(self.project), "empty")
         os.makedirs(empty)
-        record = [sys.executable, "../../tools/record_run.py", "--label", "full", "--purpose", "Answer."]
+        record = [sys.executable, "../../" + PLACE + "/record_run.py", "--label", "full", "--purpose", "Answer."]
         command = ["env", "PATH=" + empty] + record + ["--", sys.executable, "results.py", "{run_dir}"]
         result = self.remote("run", "machine", "--", *command)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -312,10 +313,10 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(read(os.path.join(there, "outputs", "table.csv")), "a,b\n1,2\n")
         self.assertEqual(os.listdir(os.path.join(self.machine, "outputs", self.name, run)), ["table.csv"])
         self.assertFalse(os.path.exists(os.path.join(self.project, "outputs")))
-        listed = self.run_in(self.experiment, [sys.executable, "../../tools/list_runs.py"])
+        listed = self.run_in(self.experiment, [sys.executable, "../../" + PLACE + "/list_runs.py"])
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.commit("Add the run", folder=self.worktree)
-        checked = self.run_in(self.experiment, [sys.executable, "../../tools/check_experiment.py"])
+        checked = self.run_in(self.experiment, [sys.executable, "../../" + PLACE + "/check_experiment.py"])
         self.assertEqual(checked.returncode, 0, checked.stderr)
 
     def test_fetch_takes_a_run_only_from_the_checkout_where_it_was_made(self):
@@ -366,7 +367,7 @@ class RemoteTest(unittest.TestCase):
         completed = read(there)
         write(there, completed.replace('"completed"', '"running"'))
         self.assertEqual(self.remote("fetch", "machine").stdout, "runs/{}  running\n".format(run))
-        marked = self.run_in(self.experiment, [sys.executable, "../../tools/mark_dead.py", run])
+        marked = self.run_in(self.experiment, [sys.executable, "../../" + PLACE + "/mark_dead.py", run])
         self.assertEqual(marked.returncode, 0, marked.stderr)
         again = self.remote("fetch", "machine")
         self.assertEqual(again.stdout, "")
