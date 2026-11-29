@@ -47,7 +47,7 @@
 \node[kept, right=of read] (notes) {\file{literature/notes/}};
 
 % One experiment.
-\node[agent, below=17mm of read] (plan) {\step{Plan}asks its questions, writes the plan};
+\node[agent, below=17mm of read] (plan) {\step{Plan}asks its questions, writes the experimental design};
 \node[you, left=of plan] (idea) {describe an idea};
 \node[kept, right=of plan] (planfile) {\file{PLAN.md}};
 
@@ -56,7 +56,7 @@
 
 \node[text width=5.0cm, align=flush left, inner sep=0pt, below=of plan, yshift=-18mm] (runstext)
   {\step{Runs}records every run, wherever it goes};
-\node[machine, below=4pt of runstext.south west, anchor=north west] (here) {this\\computer};
+\node[machine, below=4pt of runstext.south west, anchor=north west] (here) {your\\computer};
 \node[machine, right=4pt of here] (workstation) {workstation\\(SSH)};
 \node[machine, right=4pt of workstation] (cluster) {Slurm\\cluster};
 \begin{scope}[on background layer]
