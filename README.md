@@ -11,12 +11,12 @@ you approve the plans, and you judge the results.
 ## The problem it addresses
 
 With an agent you can try many ideas in an afternoon, but in research projects,
-especially open-ended ones, this speed often has a cost. You find a number in
-your notes and can no longer tell which version of the code produced it. Two
+especially open-ended ones, this speed often has a cost. The agent has run
+experiments and analyses that you have a hard time following. You find a number
+in your notes and can no longer tell which version of the code produced it. Two
 experiments have grown into each other, and it is hard to say what each of them
-was asking. The agent has run experiments and analyses that you have a hard
-time following. These troubles come from the lack of an agreed way of
-organising the work.
+was asking. These troubles come from the lack of an agreed way of organising
+the work.
 
 This repository gives the agent that agreed way. Once it is installed in a
 project, the agent keeps four habits:
