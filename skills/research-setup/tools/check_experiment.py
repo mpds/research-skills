@@ -10,8 +10,8 @@ It lists every problem it finds and writes nothing. The exit code is 1 when
 there is a problem. With --plan it checks PLAN.md only, as record_run.py does
 before a run. finish_experiment.py runs the whole check before the merge.
 
-The title lines and the headings come from .agents/skills/research-setup/tools/experiment-template/. The
-plan of an abandoned experiment is not checked.
+The title lines and the headings come from experiment-template/, which is
+beside this script. The plan of an abandoned experiment is not checked.
 """
 
 import argparse

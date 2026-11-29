@@ -1,4 +1,7 @@
-# Instructions for agents
+<!-- research-skills: start -->
+<!-- The research-setup skill writes the text between the two marker lines and
+replaces it when the skills are updated. Put the rules of this project outside
+them. -->
 
 ## Experiments
 
@@ -131,3 +134,5 @@ stands, under the headings of
 - It holds the current state. Rewrite the text under a heading when the state
   changes, and do not append history to it.
 - Every claim in it names the note or the experiment that it rests on.
+
+<!-- research-skills: end -->

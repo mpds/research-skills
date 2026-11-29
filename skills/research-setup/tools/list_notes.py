@@ -11,8 +11,9 @@ index file to keep current.
 
 It also checks the form of each note: a name that reads
 <year>-<first author>-<slug>.md, a title line, the headings of
-.agents/skills/research-setup/tools/literature-template/NOTE.md in the same order, and no empty section. It
-lists every problem it finds, and the exit code is then 1.
+literature-template/NOTE.md, which is beside this script, in the same order,
+and no empty section. It lists every problem it finds, and the exit code is
+then 1.
 """
 
 import os
